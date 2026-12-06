@@ -1,12 +1,12 @@
-# T3 UsageBar
+# Usage Bar
 
-A sleek, native macOS menu bar companion for [**T3 Code**](https://github.com/pingdotgg/t3code) that tracks your **Antigravity**, **Claude**, and **GPT / Codex** subscription quotas live, with an automatic **50% pixel explosion animation** when any subscription hits halfway.
+A sleek, native macOS menu bar app inspired by and built for [**T3 Code**](https://github.com/pingdotgg/t3code) that tracks your **Antigravity**, **Claude**, and **GPT / Codex** subscription quotas live, with an automatic **50% pixel explosion animation** when any subscription hits halfway.
 
 ## Preview
 
 ### 50% Auto-Explosion Animation
 
-![T3 UsageBar 50% explosion animation](assets/explosion-50.gif)
+![Usage Bar 50% explosion animation](assets/explosion-50.gif)
 
 [Download or watch the MP4 video](assets/explosion-50.mp4)
 
@@ -14,7 +14,7 @@ A sleek, native macOS menu bar companion for [**T3 Code**](https://github.com/pi
 
 | Dark Mode | Light Mode |
 | --- | --- |
-| ![T3 UsageBar Dark Mode](assets/usagebar-dark.png) | ![T3 UsageBar Light Mode](assets/usagebar-light.png) |
+| ![Usage Bar Dark Mode](assets/usagebar-dark.png) | ![Usage Bar Light Mode](assets/usagebar-light.png) |
 
 ## Features
 
@@ -30,7 +30,7 @@ A sleek, native macOS menu bar companion for [**T3 Code**](https://github.com/pi
 - Xcode Command Line Tools (`xcode-select --install`)
 - [T3 Code](https://github.com/pingdotgg/t3code) installed and running (to populate `~/.t3/caches/*.json`)
 
-## Steps to Add T3 UsageBar to Your macOS Menu Bar
+## Steps to Add Usage Bar to Your macOS Menu Bar
 
 Follow these steps in order:
 
@@ -40,8 +40,8 @@ Follow these steps in order:
    ```
 2. **Clone this repository:**
    ```bash
-   git clone https://github.com/Malgsx/t3-usagebar.git
-   cd t3-usagebar
+   git clone https://github.com/Malgsx/usage-bar.git
+   cd usage-bar
    ```
 3. **Build the macOS app bundle:**
    ```bash
