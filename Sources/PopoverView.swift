@@ -1,0 +1,332 @@
+import SwiftUI
+
+struct PopoverView: View {
+    @ObservedObject var store: UsageStore
+    var onQuit: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Minimal bold header
+            HStack(spacing: 8) {
+                PixelLogoView(provider: store.selectedProvider, size: 16, color: .primary)
+                Text("Usage")
+                    .font(.system(size: 13, weight: .bold))
+                    .tracking(-0.3)
+
+                Spacer()
+
+                Button(action: { store.triggerTestExplosion() }) {
+                    Text("Test 50%")
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(Color.primary.opacity(0.07))
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("Preview the 50% explosion on \(store.selectedProvider.displayName)")
+
+                Button(action: { store.reload() }) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Refresh usage")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+
+            Divider().opacity(0.4)
+
+            // Provider stack: Antigravity, Claude, GPT
+            VStack(spacing: 1) {
+                ForEach(store.effectiveProviders) { usage in
+                    ProviderRowView(
+                        usage: usage,
+                        isSelected: store.selectedProvider == usage.provider,
+                        isExpanded: store.expandedProvider == usage.provider,
+                        explosionDate: store.explosionTriggers[usage.provider],
+                        onSelect: {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                store.select(usage.provider)
+                            }
+                        }
+                    )
+                    if usage.provider != ProviderID.allCases.last {
+                        Divider().opacity(0.35)
+                    }
+                }
+            }
+
+            Divider().opacity(0.4)
+
+            // Minimal footer: pinned lab · sync time · quit
+            HStack(spacing: 8) {
+                Text("Menu bar · \(store.selectedProvider.displayName)")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+
+                Spacer(minLength: 4)
+
+                Group {
+                    if let updated = store.lastUpdated {
+                        Text("Synced \(updated.formatted(date: .omitted, time: .shortened))")
+                    } else {
+                        Text("Waiting for T3 cache…")
+                    }
+                }
+                .font(.system(size: 10.5))
+                .monospacedDigit()
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+
+                Button("Quit") {
+                    onQuit()
+                }
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+        }
+        .frame(width: 300)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(VisualEffectBackground())
+    }
+}
+
+/// Crisp damped horizontal shake. Each whole-number step of `animatableData` plays one shake,
+/// so incrementing the value inside `withAnimation(.linear)` runs it exactly once.
+private struct DampedShakeEffect: GeometryEffect {
+    var animatableData: CGFloat
+    var amplitude: CGFloat = 5
+    var oscillations: CGFloat = 4
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let t = animatableData - floor(animatableData)
+        let dx = amplitude * sin(t * .pi * 2 * oscillations) * pow(1 - t, 2)
+        // Snap to half points so the card never renders blurry mid-shake
+        let snapped = (dx * 2).rounded() / 2
+        return ProjectionTransform(CGAffineTransform(translationX: snapped, y: 0))
+    }
+}
+
+private struct ProviderRowView: View {
+    let usage: ProviderUsage
+    let isSelected: Bool
+    let isExpanded: Bool
+    let explosionDate: Date?
+    let onSelect: () -> Void
+
+    @State private var shakeCount: CGFloat = 0
+    @State private var notchGlowing = false
+    @State private var glowToken = 0
+
+    private static let glowColor = Color(red: 1.0, green: 0.62, blue: 0.16)
+
+    private var accentColor: Color {
+        if usage.isCritical { return Color(red: 0.96, green: 0.26, blue: 0.24) }
+        if usage.isHalfwayOrMore { return Color(red: 0.98, green: 0.62, blue: 0.14) }
+        return .primary
+    }
+
+    var body: some View {
+        ZStack {
+            VStack(spacing: 0) {
+                Button(action: onSelect) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .center, spacing: 8) {
+                            PixelLogoView(
+                                provider: usage.provider,
+                                size: 16,
+                                color: usage.isHalfwayOrMore ? accentColor : .primary
+                            )
+
+                            Text(usage.provider.displayName)
+                                .font(.system(size: 12.5, weight: .bold))
+                                .tracking(-0.2)
+                                .foregroundStyle(.primary)
+
+                            Spacer()
+
+                            if usage.isAvailable {
+                                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                                    Text("\(usage.roundedPercent)%")
+                                        .font(.system(size: 18, weight: .heavy))
+                                        .monospacedDigit()
+                                        .tracking(-0.6)
+                                        .foregroundStyle(accentColor)
+
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(.tertiary)
+                                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                                }
+                            } else {
+                                Text("—")
+                                    .font(.system(size: 14, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+
+                        // Crisp minimal progress bar with 50% threshold notch
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                    .fill(Color.primary.opacity(0.11))
+
+                                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                    .fill(accentColor)
+                                    .frame(width: max(0, geo.size.width * CGFloat(usage.headlinePercent / 100.0)))
+                                    .animation(.easeOut(duration: 0.25), value: usage.headlinePercent)
+
+                                // 50% notch: quiet tick normally, glows during the explosion
+                                Rectangle()
+                                    .fill(notchGlowing ? Self.glowColor : Color.primary.opacity(0.28))
+                                    .frame(width: notchGlowing ? 2 : 1, height: notchGlowing ? 9 : 7)
+                                    .shadow(
+                                        color: Self.glowColor.opacity(notchGlowing ? 0.85 : 0),
+                                        radius: notchGlowing ? 3.5 : 0
+                                    )
+                                    .offset(x: (geo.size.width * 0.5 - (notchGlowing ? 1 : 0.5)).rounded())
+                            }
+                        }
+                        .frame(height: 5)
+
+                        HStack {
+                            Text(usage.isAvailable ? "\(usage.remainingPercent)% left" : "No local quota data")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if usage.isAvailable {
+                                Text(usage.resetLabel)
+                                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(isSelected
+                    ? "\(usage.provider.displayName) is pinned to the menu bar"
+                    : "Pin \(usage.provider.displayName) to the menu bar")
+
+                if isExpanded && !usage.windows.isEmpty {
+                    VStack(spacing: 9) {
+                        ForEach(usage.windows) { w in
+                            WindowSubRow(window: w)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 12)
+                    .padding(.top, 2)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+
+            // 50% Explosion Overlay directly over the provider card
+            ExplosionCanvasView(
+                triggerDate: explosionDate,
+                label: "\(usage.provider.displayName.uppercased()) · \(usage.roundedPercent)%"
+            )
+        }
+        .background(Color.primary.opacity(isSelected ? 0.045 : 0))
+        // Sleek 2.5pt accent bar marking the lab pinned to the menu bar
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(accentColor)
+                .frame(width: 2.5)
+                .opacity(isSelected ? 1 : 0)
+        }
+        .modifier(DampedShakeEffect(animatableData: shakeCount))
+        .onChange(of: explosionDate) { _, newValue in
+            guard newValue != nil else { return }
+            playExplosionFeedback()
+        }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func playExplosionFeedback() {
+        withAnimation(.linear(duration: 0.42)) {
+            shakeCount += 1
+        }
+
+        glowToken += 1
+        let token = glowToken
+        withAnimation(.easeOut(duration: 0.1)) {
+            notchGlowing = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) {
+            guard glowToken == token else { return }
+            withAnimation(.easeOut(duration: 0.35)) {
+                notchGlowing = false
+            }
+        }
+    }
+}
+
+private struct WindowSubRow: View {
+    let window: UsageWindow
+
+    private var fillColor: Color {
+        if window.clampedPercent >= 85 { return Color(red: 0.96, green: 0.26, blue: 0.24) }
+        if window.clampedPercent >= 50 { return Color(red: 0.98, green: 0.62, blue: 0.14) }
+        return .primary.opacity(0.85)
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 6) {
+                Text(window.shortLabel)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                if let reset = window.resetCountdown {
+                    Text(reset)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                }
+                Text("\(window.roundedPercent)%")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(window.clampedPercent >= 50 ? fillColor : .primary)
+            }
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(Color.primary.opacity(0.09))
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(fillColor)
+                        .frame(width: max(0, geo.size.width * CGFloat(window.clampedPercent / 100.0)))
+                }
+            }
+            .frame(height: 3)
+        }
+    }
+}
+
+private struct VisualEffectBackground: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .popover
+        v.blendingMode = .behindWindow
+        v.state = .active
+        return v
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
