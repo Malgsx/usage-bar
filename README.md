@@ -6,15 +6,15 @@ A sleek, native macOS menu bar app inspired by and built for [**T3 Code**](https
 
 ### 50% Auto-Explosion Animation
 
-![Usage Bar 50% explosion animation](assets/explosion-50.gif)
+![Usage Bar 50% explosion animation](assets/explosion-50-v2.gif)
 
-[Download or watch the MP4 video](assets/explosion-50.mp4)
+[Download or watch the MP4 video](assets/explosion-50-v2.mp4)
 
 ### Dark and Light Mode
 
 | Dark Mode | Light Mode |
 | --- | --- |
-| ![Usage Bar Dark Mode](assets/usagebar-dark.png) | ![Usage Bar Light Mode](assets/usagebar-light.png) |
+| ![Usage Bar Dark Mode](assets/menubar-dark.png) | ![Usage Bar Light Mode](assets/menubar-light.png) |
 
 ## Features
 
@@ -71,7 +71,7 @@ Follow these steps in order:
 - `Sources/PopoverView.swift`: Sleek minimal SwiftUI popover UI
 - `Sources/AppDelegate.swift`: `NSStatusBar` integration and popover anchoring
 - `build.sh`: One-command `swiftc` compiler and `.app` bundler
-- `assets/`: Screenshots (`usagebar-dark.png`, `usagebar-light.png`) and explosion animation (`explosion-50.gif`, `explosion-50.mp4`)
+- `assets/`: Screenshots (`menubar-dark.png`, `menubar-light.png`) and explosion animation (`explosion-50-v2.gif`, `explosion-50-v2.mp4`)
 
 ## Credits and License
 
