@@ -120,6 +120,13 @@ private struct DampedShakeEffect: GeometryEffect {
     }
 }
 
+@MainActor
+private final class RowEffectsState: ObservableObject {
+    @Published var shakeCount: CGFloat = 0
+    @Published var notchGlowing = false
+    var glowToken = 0
+}
+
 private struct ProviderRowView: View {
     let usage: ProviderUsage
     let isSelected: Bool
@@ -127,9 +134,10 @@ private struct ProviderRowView: View {
     let explosionDate: Date?
     let onSelect: () -> Void
 
-    @State private var shakeCount: CGFloat = 0
-    @State private var notchGlowing = false
-    @State private var glowToken = 0
+    // ObservableObject + @StateObject instead of @State: @State is a macro that needs
+    // full Xcode's SwiftUIMacros plugin, so this keeps the app buildable with only
+    // the Command Line Tools.
+    @StateObject private var fx = RowEffectsState()
 
     private static let glowColor = Color(red: 1.0, green: 0.62, blue: 0.16)
 
@@ -191,13 +199,13 @@ private struct ProviderRowView: View {
 
                                 // 50% notch: quiet tick normally, glows during the explosion
                                 Rectangle()
-                                    .fill(notchGlowing ? Self.glowColor : Color.primary.opacity(0.28))
-                                    .frame(width: notchGlowing ? 2 : 1, height: notchGlowing ? 9 : 7)
+                                    .fill(fx.notchGlowing ? Self.glowColor : Color.primary.opacity(0.28))
+                                    .frame(width: fx.notchGlowing ? 2 : 1, height: fx.notchGlowing ? 9 : 7)
                                     .shadow(
-                                        color: Self.glowColor.opacity(notchGlowing ? 0.85 : 0),
-                                        radius: notchGlowing ? 3.5 : 0
+                                        color: Self.glowColor.opacity(fx.notchGlowing ? 0.85 : 0),
+                                        radius: fx.notchGlowing ? 3.5 : 0
                                     )
-                                    .offset(x: (geo.size.width * 0.5 - (notchGlowing ? 1 : 0.5)).rounded())
+                                    .offset(x: (geo.size.width * 0.5 - (fx.notchGlowing ? 1 : 0.5)).rounded())
                             }
                         }
                         .frame(height: 5)
@@ -263,7 +271,7 @@ private struct ProviderRowView: View {
                 .frame(width: 2.5)
                 .opacity(isSelected ? 1 : 0)
         }
-        .modifier(DampedShakeEffect(animatableData: shakeCount))
+        .modifier(DampedShakeEffect(animatableData: fx.shakeCount))
         .onChange(of: explosionDate) { _, newValue in
             guard newValue != nil else { return }
             playExplosionFeedback()
@@ -273,18 +281,19 @@ private struct ProviderRowView: View {
 
     private func playExplosionFeedback() {
         withAnimation(.linear(duration: 0.42)) {
-            shakeCount += 1
+            fx.shakeCount += 1
         }
 
-        glowToken += 1
-        let token = glowToken
+        fx.glowToken += 1
+        let token = fx.glowToken
+        let fx = fx
         withAnimation(.easeOut(duration: 0.1)) {
-            notchGlowing = true
+            fx.notchGlowing = true
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) {
-            guard glowToken == token else { return }
+            guard fx.glowToken == token else { return }
             withAnimation(.easeOut(duration: 0.35)) {
-                notchGlowing = false
+                fx.notchGlowing = false
             }
         }
     }
