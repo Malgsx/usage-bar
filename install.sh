@@ -23,6 +23,9 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   stop_agent
   rm -f "$AGENT"
   rm -rf "$APP"
+  for d in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin"; do
+    [[ -f "$d/usagebar" ]] && grep -q "dev.maljch.usagebar" "$d/usagebar" && rm -f "$d/usagebar"
+  done
   echo "Usage Bar removed."
   exit 0
 fi
@@ -64,6 +67,23 @@ cat > "$AGENT" <<PLIST
 PLIST
 
 launchctl bootstrap "$DOMAIN" "$AGENT"
+
+# Install the `usagebar` command into the first writable folder on PATH
+CLI_DIR=""
+for d in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin"; do
+  if [[ -d "$d" && -w "$d" ]]; then CLI_DIR="$d"; break; fi
+done
+if [[ -z "$CLI_DIR" ]]; then
+  CLI_DIR="$HOME/.local/bin"
+  mkdir -p "$CLI_DIR"
+fi
+cp bin/usagebar "$CLI_DIR/usagebar"
+chmod +x "$CLI_DIR/usagebar"
+echo "Installed the usagebar command to $CLI_DIR/usagebar"
+case ":$PATH:" in
+  *":$CLI_DIR:"*) ;;
+  *) echo "Add it to your PATH: echo 'export PATH=\"$CLI_DIR:\$PATH\"' >> ~/.zshrc && source ~/.zshrc" ;;
+esac
 sleep 2
 if pgrep -x UsageBar >/dev/null; then
   echo "Usage Bar is installed, running, and will start at login."

@@ -1,0 +1,75 @@
+#!/bin/bash
+# usagebar: start Usage Bar and open its popover from the command line.
+#
+#   usagebar           start it if needed and open the popover
+#   usagebar status    show whether it is running
+#   usagebar restart   restart it
+#   usagebar quit      quit it (stays quit until next login or `usagebar`)
+#
+# Starting goes through launchd (the login LaunchAgent), so the app keeps
+# running after the terminal or agent session that ran this command closes.
+set -euo pipefail
+
+LABEL="dev.maljch.usagebar"
+APP="/Applications/UsageBar.app"
+AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
+DOMAIN="gui/$(id -u)"
+
+running() { pgrep -x UsageBar >/dev/null; }
+
+agent_loaded() { launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; }
+
+start() {
+  running && return 0
+  if [[ -f "$AGENT" ]]; then
+    agent_loaded || launchctl bootstrap "$DOMAIN" "$AGENT" 2>/dev/null || true
+    launchctl kickstart "$DOMAIN/$LABEL" >/dev/null 2>&1 || true
+  elif [[ -d "$APP" ]]; then
+    echo "note: no LaunchAgent found, opening directly (run ./install.sh to keep it alive)" >&2
+    open "$APP"
+  else
+    echo "Usage Bar is not installed. Run ./install.sh from the usage-bar repo." >&2
+    exit 1
+  fi
+  for _ in $(seq 1 30); do running && break; sleep 0.2; done
+  running || { echo "Usage Bar did not start. Check: launchctl print $DOMAIN/$LABEL" >&2; exit 1; }
+  sleep 0.8 # give the menu bar item a moment to appear
+}
+
+show_popover() {
+  osascript -l JavaScript -e '
+    ObjC.import("Foundation");
+    $.NSDistributedNotificationCenter.defaultCenter
+      .postNotificationNameObjectUserInfoDeliverImmediately("dev.maljch.usagebar.show", $(), $(), true);
+  ' >/dev/null 2>&1 || true
+}
+
+case "${1:-open}" in
+  open|show|"")
+    start
+    show_popover
+    echo "Usage Bar is running (pid $(pgrep -x UsageBar | head -1))."
+    ;;
+  status)
+    if running; then echo "running (pid $(pgrep -x UsageBar | head -1))"; else echo "not running"; exit 1; fi
+    ;;
+  restart)
+    if agent_loaded; then
+      launchctl kickstart -k "$DOMAIN/$LABEL" >/dev/null
+    else
+      pkill -x UsageBar 2>/dev/null || true; sleep 1
+    fi
+    start
+    echo "Usage Bar restarted (pid $(pgrep -x UsageBar | head -1))."
+    ;;
+  quit|stop)
+    osascript -e 'tell application id "dev.maljch.usagebar" to quit' >/dev/null 2>&1 || pkill -x UsageBar || true
+    echo "Usage Bar quit."
+    ;;
+  -h|--help|help)
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
+  *)
+    echo "unknown command: $1 (try: usagebar help)" >&2; exit 2
+    ;;
+esac

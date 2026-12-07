@@ -56,17 +56,29 @@ Follow these steps in order:
    - Builds `UsageBar.app` from source.
    - Copies it into `/Applications`.
    - Adds a login LaunchAgent (`~/Library/LaunchAgents/dev.maljch.usagebar.plist`), so Usage Bar starts every time you log in and relaunches within about 10 seconds if it ever crashes or is closed by the system.
+   - Installs the `usagebar` terminal command (into `/opt/homebrew/bin`, `/usr/local/bin` or `~/.local/bin`, whichever is writable first).
    - Launches it. Your selected lab's logo and live quota percentage appear in the macOS menu bar right away.
-4. **Quitting:** clicking **Quit** in the popover quits Usage Bar for real and it won't relaunch until your next login. To start it again sooner, run:
+4. **Open it from the terminal anytime:**
    ```bash
-   launchctl kickstart gui/$(id -u)/dev.maljch.usagebar
+   usagebar
    ```
+   This starts Usage Bar if it isn't running and pops the popover open. It also works over SSH or from an AI coding agent, and the app keeps running after that session closes because it is started through launchd. Other commands:
+
+   | Command | What it does |
+   | --- | --- |
+   | `usagebar` | Start it if needed and open the popover |
+   | `usagebar status` | Show whether it is running |
+   | `usagebar restart` | Restart it |
+   | `usagebar quit` | Quit it |
+   | `usagebar help` | List the commands |
+
+   Clicking **Quit** in the popover (or `usagebar quit`) quits Usage Bar for real, and it won't relaunch on its own until your next login. Run `usagebar` to bring it back.
 5. **Updating:** pull the latest code and run the installer again:
    ```bash
    git pull origin main
    ./install.sh
    ```
-6. **Uninstalling:** remove the LaunchAgent and the app with:
+6. **Uninstalling:** remove the LaunchAgent, the `usagebar` command and the app with:
    ```bash
    ./install.sh --uninstall
    ```
@@ -136,7 +148,8 @@ DEVELOPER_DIR=/Library/Developer/CommandLineTools ./build.sh
 - `Sources/PopoverView.swift`: Sleek minimal SwiftUI popover UI
 - `Sources/AppDelegate.swift`: `NSStatusBar` integration and popover anchoring
 - `build.sh`: One-command `swiftc` compiler and `.app` bundler
-- `install.sh`: Builds, installs to `/Applications`, and registers the keep-alive login LaunchAgent (`--uninstall` to remove)
+- `install.sh`: Builds, installs to `/Applications`, registers the keep-alive login LaunchAgent and installs the `usagebar` command (`--uninstall` to remove)
+- `bin/usagebar`: Command-line launcher (`usagebar`, `status`, `restart`, `quit`)
 - `assets/`: Screenshots (`menubar-dark-v2.png`, `menubar-light-v2.png`) and explosion animation (`explosion-50-dark.gif`, `explosion-50-light.gif`, and matching MP4s)
 
 ## Credits and License

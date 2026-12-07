@@ -67,6 +67,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &cancellables)
 
         updateStatusButton()
+
+        // `usagebar` CLI: posts this distributed notification to pop the popover open
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(handleShowRequest(_:)),
+            name: Notification.Name("dev.maljch.usagebar.show"),
+            object: nil,
+            suspensionBehavior: .deliverImmediately
+        )
+    }
+
+    @objc private func handleShowRequest(_ note: Notification) {
+        if !popover.isShown { togglePopover(nil) }
     }
 
     /// Shows the selected lab's logo + live percentage (number turns orange while the burst plays)
