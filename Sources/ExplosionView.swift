@@ -8,6 +8,8 @@ struct ExplosionCanvasView: View {
     let triggerDate: Date?
     var label: String = "50% REACHED"
     var duration: Double = 1.6
+    /// When set, plays the Soft Pop style (shockwave ring + round brand-color sparks) instead of the pixel blast
+    var palette: [Color]? = nil
 
     // MARK: Palette
 
@@ -231,6 +233,33 @@ struct ExplosionCanvasView: View {
         drawCore(ctx, cx: cx, cy: cy, t: t)
     }
 
+    // MARK: Soft Pop (card)
+
+    private static let popSparks: [(vx: Double, vy: Double, r: Double, ci: Int, life: Double)] = (0..<34).map { i in
+        let a = rnd(i, 11) * .pi * 2
+        let sp = 60.0 + rnd(i, 12) * 150.0
+        return (cos(a) * sp, sin(a) * sp * 0.7, 1.6 + rnd(i, 13) * 1.9, Int(rnd(i, 14) * 4) % 4, 1.2 + rnd(i, 15) * 0.8)
+    }
+
+    private static func drawSoftPop(_ ctx: GraphicsContext, size: CGSize, t: Double, palette: [Color]) {
+        guard !palette.isEmpty else { return }
+        let cx = size.width / 2, cy = size.height / 2
+        if t < 0.7 {
+            let k = 1 - pow(1 - t / 0.7, 3)
+            let r = 8 + 90 * k
+            ctx.stroke(Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)),
+                       with: .color(palette[0].opacity(0.75 * (1 - k))), lineWidth: 2 * (1 - k) + 0.6)
+        }
+        for p in popSparks where t < p.life {
+            let k = t / p.life
+            let drag = (1 - exp(-1.6 * t)) / 1.6
+            let x = cx + p.vx * drag, y = cy + p.vy * drag + 70 * t * t
+            let r = p.r * (1 - 0.4 * k)
+            ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
+                     with: .color(palette[p.ci % palette.count].opacity(1 - k * k)))
+        }
+    }
+
     // MARK: Alert pill timing
 
     /// Snappy bounce-in: overshoots to ~1.17x then settles at 1.0
@@ -255,7 +284,11 @@ struct ExplosionCanvasView: View {
                 if elapsed >= 0 && elapsed < duration {
                     ZStack {
                         Canvas { context, size in
-                            Self.draw(context, size: size, t: elapsed, duration: duration)
+                            if let palette {
+                                Self.drawSoftPop(context, size: size, t: elapsed, palette: palette)
+                            } else {
+                                Self.draw(context, size: size, t: elapsed, duration: duration)
+                            }
                         }
 
                         Text(label)
@@ -268,11 +301,11 @@ struct ExplosionCanvasView: View {
                             .padding(.vertical, 4)
                             .background(
                                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(Self.pillFill)
+                                    .fill(palette?.first ?? Self.pillFill)
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .strokeBorder(Self.pillBorder, lineWidth: 1.5)
+                                    .strokeBorder(Self.pillBorder, lineWidth: palette == nil ? 1.5 : 0)
                             )
                             .scaleEffect(Self.pillScale(elapsed))
                             .opacity(Self.pillOpacity(elapsed, duration: duration))

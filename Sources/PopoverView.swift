@@ -239,7 +239,9 @@ private struct ProviderRowView: View {
             // 50% Explosion Overlay directly over the provider card
             ExplosionCanvasView(
                 triggerDate: explosionDate,
-                label: "\(usage.provider.displayName.uppercased()) · \(usage.roundedPercent)%"
+                label: "\(usage.provider.displayName.uppercased()) · \(usage.roundedPercent)%",
+                duration: 1.8,
+                palette: usage.provider.burstPalette
             )
         }
         .background(Color.primary.opacity(isSelected ? 0.045 : 0))
