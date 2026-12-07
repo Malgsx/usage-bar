@@ -87,7 +87,9 @@ final class UsageStore: ObservableObject {
                     provider: item.provider,
                     windows: fallback,
                     checkedAt: Date(),
-                    isAvailable: true
+                    isAvailable: true,
+                    bankedResets: item.bankedResets,
+                    bankedResetsNextExpiry: item.bankedResetsNextExpiry
                 )
             }
             return item
@@ -127,7 +129,9 @@ final class UsageStore: ObservableObject {
                     provider: provider,
                     windows: windows,
                     checkedAt: DateParsers.parse(limits.checkedAt),
-                    isAvailable: !windows.isEmpty
+                    isAvailable: !windows.isEmpty,
+                    bankedResets: limits.resetCredits?.availableCount,
+                    bankedResetsNextExpiry: DateParsers.parse(limits.resetCredits?.nextExpiresAt)
                 )
                 loaded.append(usage)
             } else {

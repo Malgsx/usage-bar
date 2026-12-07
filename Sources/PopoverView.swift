@@ -213,6 +213,17 @@ private struct ProviderRowView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
+
+                        if let banked = usage.bankedResetsLabel {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.counterclockwise.circle")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                Text(banked)
+                                    .font(.system(size: 10, weight: .medium))
+                            }
+                            .foregroundStyle(.tertiary)
+                            .help("Banked resets reported by Codex for your ChatGPT plan")
+                        }
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)

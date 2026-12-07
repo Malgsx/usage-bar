@@ -73,8 +73,24 @@ struct ProviderUsage: Identifiable, Equatable {
     let windows: [UsageWindow]
     let checkedAt: Date?
     let isAvailable: Bool
+    /// Banked resets (only Codex/ChatGPT reports these today via usageLimits.resetCredits)
+    var bankedResets: Int? = nil
+    var bankedResetsNextExpiry: Date? = nil
 
     var id: ProviderID { provider }
+
+    /// e.g. "2 resets banked · next expires Dec 12"
+    var bankedResetsLabel: String? {
+        guard let count = bankedResets else { return nil }
+        let noun = count == 1 ? "reset" : "resets"
+        var text = "\(count) \(noun) banked"
+        if count > 0, let expiry = bankedResetsNextExpiry {
+            let f = DateFormatter()
+            f.setLocalizedDateFormatFromTemplate("MMM d")
+            text += " · next expires \(f.string(from: expiry))"
+        }
+        return text
+    }
 
     /// Primary headline window: highest usedPercent, preferring session windows if tied
     var primaryWindow: UsageWindow? {
@@ -120,6 +136,12 @@ struct T3CacheDocument: Decodable {
 struct T3UsageLimits: Decodable {
     let checkedAt: String?
     let windows: [T3UsageWindow]?
+    let resetCredits: T3ResetCredits?
+}
+
+struct T3ResetCredits: Decodable {
+    let availableCount: Int?
+    let nextExpiresAt: String?
 }
 
 struct T3UsageWindow: Decodable {

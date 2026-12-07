@@ -25,6 +25,7 @@ Watch the MP4 video: [dark](assets/explosion-50-dark.mp4) or [light](assets/expl
 - **Live Quota Tracking (Zero Extra Auth):** Reads T3 Code's local quota caches (`~/.t3/caches/antigravity.json`, `claudeAgent.json`, and `codex.json`) in real time using macOS file-system watching. No API keys or extra logins required.
 - **Official Brand Logos:** Crisp official **Google Antigravity** (4-color gradient), **Claude** (`#D97757`), and **OpenAI / GPT** (adaptive monochrome) logos in both the menu bar and popover.
 - **Per-Lab Menu Bar Pinning:** Click any lab (**Antigravity**, **Claude**, or **GPT**) in the popover to pin its logo and live percentage directly to your macOS menu bar and inspect its individual quota windows (5-hour, weekly, and model pools). Your selection persists across relaunches.
+- **Banked Resets (ChatGPT):** The GPT card shows how many banked resets your ChatGPT plan has and when the next one expires (for example, "2 resets banked · next expires Dec 12"). Claude and Antigravity don't report banked resets yet, so their cards leave this line out.
 - **Automatic 50% Explosion Animation:** Whenever any subscription crosses **50%**, a soft shockwave ring and brand-color sparks pop out of the menu bar icon and drift down, the percentage turns orange, and that lab's card in the popover plays the same pop with a quick shake and a brand-color 50% tag. Click **Test 50%** in the popover anytime to preview it.
 - **Lightweight and Native:** Pure Swift, SwiftUI, and AppKit (`LSUIElement`, no Dock icon, zero external dependencies).
 
