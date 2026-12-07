@@ -14,6 +14,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isExploding = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Single instance: if another copy (for example one started by the login
+        // LaunchAgent) is already running, exit quietly. Exit code 0 tells launchd
+        // not to relaunch this duplicate.
+        let me = ProcessInfo.processInfo.processIdentifier
+        if let bundleID = Bundle.main.bundleIdentifier,
+           NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+               .contains(where: { $0.processIdentifier != me }) {
+            exit(0)
+        }
+
+        // A menu bar app has no windows, so make sure macOS never treats it as
+        // idle and closes it on its own.
+        ProcessInfo.processInfo.disableAutomaticTermination("Usage Bar lives in the menu bar")
+        ProcessInfo.processInfo.disableSuddenTermination()
+
         NSApp.setActivationPolicy(.accessory)
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)

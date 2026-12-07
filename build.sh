@@ -50,6 +50,10 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
   <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSSupportsAutomaticTermination</key>
+  <false/>
+  <key>NSSupportsSuddenTermination</key>
+  <false/>
 </dict>
 EOF
 

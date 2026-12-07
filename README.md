@@ -48,24 +48,51 @@ Follow these steps in order:
    git clone https://github.com/Malgsx/usage-bar.git
    cd usage-bar
    ```
-3. **Build the macOS app bundle:**
+3. **Build, install, and keep it running:**
+   ```bash
+   ./install.sh
+   ```
+   This one command:
+   - Builds `UsageBar.app` from source.
+   - Copies it into `/Applications`.
+   - Adds a login LaunchAgent (`~/Library/LaunchAgents/dev.maljch.usagebar.plist`), so Usage Bar starts every time you log in and relaunches within about 10 seconds if it ever crashes or is closed by the system.
+   - Launches it. Your selected lab's logo and live quota percentage appear in the macOS menu bar right away.
+4. **Quitting:** clicking **Quit** in the popover quits Usage Bar for real and it won't relaunch until your next login. To start it again sooner, run:
+   ```bash
+   launchctl kickstart gui/$(id -u)/dev.maljch.usagebar
+   ```
+5. **Updating:** pull the latest code and run the installer again:
+   ```bash
+   git pull origin main
+   ./install.sh
+   ```
+6. **Uninstalling:** remove the LaunchAgent and the app with:
+   ```bash
+   ./install.sh --uninstall
+   ```
+
+### Manual Install (Without the LaunchAgent)
+
+Prefer to manage it yourself? Follow these steps in order instead of step 3:
+
+1. **Build the app bundle:**
    ```bash
    ./build.sh
    ```
-   This compiles the Swift sources into a self-contained `UsageBar.app` bundle in the project folder.
-4. **Move `UsageBar.app` into `/Applications`:**
+2. **Move it into `/Applications`:**
    ```bash
    cp -R UsageBar.app /Applications/
    ```
-5. **Launch it:**
+3. **Launch it:**
    ```bash
    open /Applications/UsageBar.app
    ```
-   Your selected lab's logo and live quota percentage will appear in the macOS menu bar right away.
-6. **Start automatically at login (optional):**
+4. **Start automatically at login (optional):**
    - Open **System Settings > General > Login Items & Extensions**.
    - Under **Open at Login**, click **`+`**.
    - Select `/Applications/UsageBar.app` and click **Open**.
+
+   A login item starts Usage Bar at login but does not relaunch it if it stops, which is why `./install.sh` is recommended.
 
 ## Building Without Xcode
 
@@ -109,6 +136,7 @@ DEVELOPER_DIR=/Library/Developer/CommandLineTools ./build.sh
 - `Sources/PopoverView.swift`: Sleek minimal SwiftUI popover UI
 - `Sources/AppDelegate.swift`: `NSStatusBar` integration and popover anchoring
 - `build.sh`: One-command `swiftc` compiler and `.app` bundler
+- `install.sh`: Builds, installs to `/Applications`, and registers the keep-alive login LaunchAgent (`--uninstall` to remove)
 - `assets/`: Screenshots (`menubar-dark-v2.png`, `menubar-light-v2.png`) and explosion animation (`explosion-50-dark.gif`, `explosion-50-light.gif`, and matching MP4s)
 
 ## Credits and License
