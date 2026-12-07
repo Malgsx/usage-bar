@@ -69,7 +69,7 @@ Follow these steps in order:
 
 ## Building Without Xcode
 
-Usage Bar builds with only the free Xcode Command Line Tools, so you don't need to download the full Xcode app. This was tested on a MacBook Air with no Xcode installed.
+Usage Bar builds with only the free Xcode Command Line Tools, so you don't need to download the full Xcode app. Builds are tested against a Command Line Tools-only toolchain.
 
 **Check what you have:**
 ```bash
