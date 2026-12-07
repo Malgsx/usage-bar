@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let overlay = MenuBarExplosionOverlay()
     private var cancellables = Set<AnyCancellable>()
     private var iconResetWorkItem: DispatchWorkItem?
-    /// True while the orange starburst flash is showing in the menu bar
+    /// True while the Soft Pop burst is playing on the menu bar icon
     private var isExploding = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -54,11 +54,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateStatusButton()
     }
 
-    /// Shows the selected lab's pixel logo + live percentage (or the starburst while exploding)
+    /// Shows the selected lab's logo + live percentage (number turns orange while the burst plays)
     private func updateStatusButton() {
         guard let button = statusItem.button else { return }
         let provider = store.selectedProvider
-        button.image = makeMenuBarPixelIcon(provider: provider, exploding: isExploding)
+        button.image = makeMenuBarPixelIcon(provider: provider, exploding: false)
 
         if let usage = store.selectedUsage, usage.isAvailable {
             let text = " \(usage.roundedPercent)%"
@@ -90,8 +90,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         isExploding = true
         updateStatusButton()
 
-        // Fire floating pixel burst right below the menu bar icon
-        overlay.burst(under: statusItem.button, providerName: provider.displayName, percent: percent)
+        // Soft Pop: brand-color sparks and a shockwave ring centered on the menu bar icon
+        overlay.burst(under: statusItem.button, provider: provider)
 
         let reset = DispatchWorkItem { [weak self] in
             self?.isExploding = false

@@ -1,14 +1,14 @@
 # Usage Bar
 
-A sleek, native macOS menu bar app inspired by and built for [**T3 Code**](https://github.com/pingdotgg/t3code) that tracks your **Antigravity**, **Claude**, and **GPT / Codex** subscription quotas live, with an automatic **50% pixel explosion animation** when any subscription hits halfway.
+A sleek, native macOS menu bar app inspired by and built for [**T3 Code**](https://github.com/pingdotgg/t3code) that tracks your **Antigravity**, **Claude**, and **GPT / Codex** subscription quotas live, with an automatic **50% explosion animation** that plays right in your menu bar when any subscription hits halfway.
 
 ## Preview
 
 ### 50% Auto-Explosion Animation
 
-![Usage Bar 50% explosion animation](assets/explosion-50-v3.gif)
+![Usage Bar 50% explosion animation](assets/explosion-50-v4.gif)
 
-[Download or watch the MP4 video](assets/explosion-50-v3.mp4)
+[Download or watch the MP4 video](assets/explosion-50-v4.mp4)
 
 ### Dark and Light Mode
 
@@ -21,7 +21,7 @@ A sleek, native macOS menu bar app inspired by and built for [**T3 Code**](https
 - **Live Quota Tracking (Zero Extra Auth):** Reads T3 Code's local quota caches (`~/.t3/caches/antigravity.json`, `claudeAgent.json`, and `codex.json`) in real time using macOS file-system watching. No API keys or extra logins required.
 - **Official Brand Logos:** Crisp official **Google Antigravity** (4-color gradient), **Claude** (`#D97757`), and **OpenAI / GPT** (adaptive monochrome) logos in both the menu bar and popover.
 - **Per-Lab Menu Bar Pinning:** Click any lab (**Antigravity**, **Claude**, or **GPT**) in the popover to pin its logo and live percentage directly to your macOS menu bar and inspect its individual quota windows (5-hour, weekly, and model pools). Your selection persists across relaunches.
-- **Automatic 50% Explosion Animation:** Whenever any subscription crosses **50%**, the menu bar icon flashes into a pixel starburst, fires a floating pixel-particle burst beneath the menu bar, and triggers a multi-stage explosion and shake on that lab's card. Click **Test 50%** in the popover anytime to preview it.
+- **Automatic 50% Explosion Animation:** Whenever any subscription crosses **50%**, a soft shockwave ring and brand-color sparks pop out of that lab's menu bar icon and drift down, the percentage turns orange, and that lab's card in the popover plays its own explosion and shake. Click **Test 50%** in the popover anytime to preview it.
 - **Lightweight and Native:** Pure Swift, SwiftUI, and AppKit (`LSUIElement`, no Dock icon, zero external dependencies).
 
 ## Requirements
@@ -67,11 +67,11 @@ Follow these steps in order:
 - `Sources/Models.swift`: T3 Code cache JSON models and reset countdown formatters
 - `Sources/UsageStore.swift`: File-system watcher, per-lab selection, and 50% threshold arming/re-arming
 - `Sources/PixelLogos.swift`: Official brand vector paths, color schemas, and 16x16 explosion starburst
-- `Sources/ExplosionView.swift`: Multi-stage 60fps pixel explosion canvas and floating menu bar burst overlay
+- `Sources/ExplosionView.swift`: Popover card explosion canvas and the Soft Pop menu bar burst overlay
 - `Sources/PopoverView.swift`: Sleek minimal SwiftUI popover UI
 - `Sources/AppDelegate.swift`: `NSStatusBar` integration and popover anchoring
 - `build.sh`: One-command `swiftc` compiler and `.app` bundler
-- `assets/`: Screenshots (`menubar-dark-v2.png`, `menubar-light-v2.png`) and explosion animation (`explosion-50-v3.gif`, `explosion-50-v3.mp4`)
+- `assets/`: Screenshots (`menubar-dark-v2.png`, `menubar-light-v2.png`) and explosion animation (`explosion-50-v4.gif`, `explosion-50-v4.mp4`)
 
 ## Credits and License
 
