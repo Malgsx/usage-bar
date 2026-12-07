@@ -18,6 +18,7 @@ swiftc \
   -framework Combine \
   "$ROOT/Sources/Models.swift" \
   "$ROOT/Sources/UsageStore.swift" \
+  "$ROOT/Sources/AgyUsageFallback.swift" \
   "$ROOT/Sources/PixelLogos.swift" \
   "$ROOT/Sources/ExplosionView.swift" \
   "$ROOT/Sources/PopoverView.swift" \

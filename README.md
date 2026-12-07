@@ -143,20 +143,20 @@ DEVELOPER_DIR=/Library/Developer/CommandLineTools ./build.sh
 
 Usage Bar only shows what T3 Code has cached. When T3 Code can't read a lab's limits, the card shows T3 Code's reason in place of the percentage.
 
-**"Sign in with Google to see Antigravity limits."** T3 Code reads Antigravity quota with its own Google sign-in token, which is separate from any Gemini or Antigravity CLI login you already have. Chat can work while quota doesn't. To fix it, follow these steps in order:
+**"Sign in with Google to see Antigravity limits."** T3 Code reads Antigravity quota with a token file it expects the Antigravity CLI (`agy`) to save. On some Macs, `agy` keeps its Google login in the macOS keychain instead, so T3 Code can't read quota there even though chat works.
 
-1. In T3 Code, sign in to the **Antigravity** provider with your Google account (sign out first if it already shows as signed in).
-2. Check that T3 Code saved its token:
-   ```bash
-   ls ~/.t3/userdata/providers/antigravity/*/antigravity-acp/antigravity-oauth-token
-   ```
-3. Refresh the provider status in T3 Code, or wait for its next check. The Antigravity card fills in on its own.
+Usage Bar handles this for you: when T3 Code has no Antigravity quota, Usage Bar runs `agy usage --json` itself (at most every 5 minutes) and shows those numbers instead. `agy` must be installed in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. You can check that it works with:
+```bash
+agy usage --json
+```
+If that prints `"status": "SUCCESS"`, the Antigravity card fills in within a few seconds. If it asks you to sign in, sign in to Antigravity (in T3 Code or with `agy`) and try again.
 
 **"Update Antigravity to 1.5.22 or newer to see limits."** Update the Antigravity CLI, then refresh the provider in T3 Code.
 
 ## Project Structure
 
 - `Sources/Models.swift`: T3 Code cache JSON models and reset countdown formatters
+- `Sources/AgyUsageFallback.swift`: Reads Antigravity quota from `agy usage --json` when T3 Code's cache has none
 - `Sources/UsageStore.swift`: File-system watcher, per-lab selection, and 50% threshold arming/re-arming
 - `Sources/PixelLogos.swift`: Official brand vector paths, color schemas, and 16x16 explosion starburst
 - `Sources/ExplosionView.swift`: Soft Pop burst for the popover cards and the menu bar overlay

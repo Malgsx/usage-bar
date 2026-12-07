@@ -37,6 +37,8 @@ final class UsageStore: ObservableObject {
     private var dirFD: Int32 = -1
 
     private let cacheDir: URL
+    /// Runs `agy usage --json` when T3 Code has no Antigravity quota (see AgyUsageFallback)
+    private let agyFallback = AgyUsageFallback()
 
     init() {
         self.cacheDir = FileManager.default.homeDirectoryForCurrentUser
@@ -115,7 +117,7 @@ final class UsageStore: ObservableObject {
             if let data = try? Data(contentsOf: fileURL),
                let doc = try? JSONDecoder().decode(T3CacheDocument.self, from: data),
                let limits = doc.usageLimits {
-                let windows: [UsageWindow] = (limits.windows ?? []).map { w in
+                var windows: [UsageWindow] = (limits.windows ?? []).map { w in
                     UsageWindow(
                         id: w.id,
                         kind: w.kind ?? "session",
@@ -125,14 +127,27 @@ final class UsageStore: ObservableObject {
                         windowDurationMins: w.windowDurationMins
                     )
                 }
+                var checkedAt = DateParsers.parse(limits.checkedAt)
+                var unavailableMessage = limits.unavailable?.message
+                if provider == .antigravity && windows.isEmpty {
+                    agyFallback.refreshIfStale { [weak self] in
+                        Task { @MainActor [weak self] in self?.reload() }
+                    }
+                    let fallback = agyFallback.windows
+                    if !fallback.isEmpty {
+                        windows = fallback
+                        checkedAt = agyFallback.checkedAt
+                        unavailableMessage = nil
+                    }
+                }
                 let usage = ProviderUsage(
                     provider: provider,
                     windows: windows,
-                    checkedAt: DateParsers.parse(limits.checkedAt),
+                    checkedAt: checkedAt,
                     isAvailable: !windows.isEmpty,
                     bankedResets: limits.resetCredits?.availableCount,
                     bankedResetsNextExpiry: DateParsers.parse(limits.resetCredits?.nextExpiresAt),
-                    unavailableMessage: limits.unavailable?.message
+                    unavailableMessage: unavailableMessage
                 )
                 loaded.append(usage)
             } else {
