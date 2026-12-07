@@ -131,7 +131,8 @@ final class UsageStore: ObservableObject {
                     checkedAt: DateParsers.parse(limits.checkedAt),
                     isAvailable: !windows.isEmpty,
                     bankedResets: limits.resetCredits?.availableCount,
-                    bankedResetsNextExpiry: DateParsers.parse(limits.resetCredits?.nextExpiresAt)
+                    bankedResetsNextExpiry: DateParsers.parse(limits.resetCredits?.nextExpiresAt),
+                    unavailableMessage: limits.unavailable?.message
                 )
                 loaded.append(usage)
             } else {

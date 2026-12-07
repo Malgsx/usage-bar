@@ -139,6 +139,21 @@ you are building an older copy of the code. Some SwiftUI features (such as `@Sta
 DEVELOPER_DIR=/Library/Developer/CommandLineTools ./build.sh
 ```
 
+## Troubleshooting: A Card Says It Has No Quota
+
+Usage Bar only shows what T3 Code has cached. When T3 Code can't read a lab's limits, the card shows T3 Code's reason in place of the percentage.
+
+**"Sign in with Google to see Antigravity limits."** T3 Code reads Antigravity quota with its own Google sign-in token, which is separate from any Gemini or Antigravity CLI login you already have. Chat can work while quota doesn't. To fix it, follow these steps in order:
+
+1. In T3 Code, sign in to the **Antigravity** provider with your Google account (sign out first if it already shows as signed in).
+2. Check that T3 Code saved its token:
+   ```bash
+   ls ~/.t3/userdata/providers/antigravity/*/antigravity-acp/antigravity-oauth-token
+   ```
+3. Refresh the provider status in T3 Code, or wait for its next check. The Antigravity card fills in on its own.
+
+**"Update Antigravity to 1.5.22 or newer to see limits."** Update the Antigravity CLI, then refresh the provider in T3 Code.
+
 ## Project Structure
 
 - `Sources/Models.swift`: T3 Code cache JSON models and reset countdown formatters

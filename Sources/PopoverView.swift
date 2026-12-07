@@ -211,9 +211,11 @@ private struct ProviderRowView: View {
                         .frame(height: 5)
 
                         HStack {
-                            Text(usage.isAvailable ? "\(usage.remainingPercent)% left" : "No local quota data")
+                            Text(usage.isAvailable ? "\(usage.remainingPercent)% left" : (usage.unavailableMessage ?? "No local quota data"))
                                 .font(.system(size: 10.5, weight: .medium))
                                 .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                             Spacer()
                             if usage.isAvailable {
                                 Text(usage.resetLabel)

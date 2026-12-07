@@ -76,6 +76,8 @@ struct ProviderUsage: Identifiable, Equatable {
     /// Banked resets (only Codex/ChatGPT reports these today via usageLimits.resetCredits)
     var bankedResets: Int? = nil
     var bankedResetsNextExpiry: Date? = nil
+    /// Why T3 Code has no quota for this lab, when it says
+    var unavailableMessage: String? = nil
 
     var id: ProviderID { provider }
 
@@ -137,6 +139,14 @@ struct T3UsageLimits: Decodable {
     let checkedAt: String?
     let windows: [T3UsageWindow]?
     let resetCredits: T3ResetCredits?
+    let unavailable: T3Unavailable?
+}
+
+/// T3 Code's explanation when it can't read a provider's limits
+/// (for example "Sign in with Google to see Antigravity limits.")
+struct T3Unavailable: Decodable {
+    let reason: String?
+    let message: String?
 }
 
 struct T3ResetCredits: Decodable {
