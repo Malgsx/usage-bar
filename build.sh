@@ -51,12 +51,26 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
   <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>dev.maljch.usagebar</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>usagebar</string>
+      </array>
+    </dict>
+  </array>
   <key>NSSupportsAutomaticTermination</key>
   <false/>
   <key>NSSupportsSuddenTermination</key>
   <false/>
 </dict>
+</plist>
 EOF
+
+plutil -lint "$APP_BUNDLE/Contents/Info.plist" >/dev/null
 
 codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
 echo "Built $APP_BUNDLE"

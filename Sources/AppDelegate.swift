@@ -79,6 +79,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func handleShowRequest(_ note: Notification) {
+        showPopover()
+    }
+
+    /// `usagebar://show` (sent by the `usagebar` CLI through `open`). Works even when the
+    /// CLI runs outside the desktop session, where distributed notifications don't arrive.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if urls.contains(where: { $0.scheme == "usagebar" }) {
+            showPopover()
+        }
+    }
+
+    private func showPopover() {
         if !popover.isShown { togglePopover(nil) }
     }
 

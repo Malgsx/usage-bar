@@ -37,6 +37,10 @@ start() {
 }
 
 show_popover() {
+  # Two routes, both harmless if the popover is already open:
+  # 1) usagebar:// URL through LaunchServices (works from SSH and agent sessions)
+  open -g "usagebar://show" >/dev/null 2>&1 || true
+  # 2) distributed notification (instant when run from the desktop session)
   osascript -l JavaScript -e '
     ObjC.import("Foundation");
     $.NSDistributedNotificationCenter.defaultCenter

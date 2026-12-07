@@ -36,6 +36,8 @@ stop_agent
 rm -rf "$APP"
 cp -R UsageBar.app "$APP"
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+# Register the usagebar:// URL scheme with LaunchServices
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" 2>/dev/null || true
 
 mkdir -p "$HOME/Library/LaunchAgents"
 cat > "$AGENT" <<PLIST
