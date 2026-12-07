@@ -32,14 +32,14 @@ Watch the MP4 video: [dark](assets/explosion-50-dark.mp4) or [light](assets/expl
 ## Requirements
 
 - macOS 14.0 or later (Apple Silicon)
-- Xcode Command Line Tools (`xcode-select --install`)
+- Xcode Command Line Tools (`xcode-select --install`). **Full Xcode is not required.** See [Building Without Xcode](#building-without-xcode).
 - [T3 Code](https://github.com/pingdotgg/t3code) installed and running (to populate `~/.t3/caches/*.json`)
 
 ## Steps to Add Usage Bar to Your macOS Menu Bar
 
 Follow these steps in order:
 
-1. **Install Xcode Command Line Tools** (skip if you already have `swiftc` installed):
+1. **Install Xcode Command Line Tools** (skip if you already have `swiftc` installed). You don't need the full Xcode app:
    ```bash
    xcode-select --install
    ```
@@ -66,6 +66,39 @@ Follow these steps in order:
    - Open **System Settings > General > Login Items & Extensions**.
    - Under **Open at Login**, click **`+`**.
    - Select `/Applications/UsageBar.app` and click **Open**.
+
+## Building Without Xcode
+
+Usage Bar builds with only the free Xcode Command Line Tools, so you don't need to download the full Xcode app. This was tested on a MacBook Air with no Xcode installed.
+
+**Check what you have:**
+```bash
+xcode-select -p     # /Library/Developer/CommandLineTools means Command Line Tools only
+swiftc --version    # any Swift 6 toolchain works
+```
+
+**If the build fails with an error like this:**
+```
+external macro implementation type 'SwiftUIMacros.StateMacro' could not be found for macro 'State()'
+plugin for module 'SwiftUIMacros' not found
+```
+you are building an older copy of the code. Some SwiftUI features (such as `@State`) are Swift macros whose plugin only ships with full Xcode. Usage Bar no longer uses them. To fix it, follow these steps in order:
+
+1. **Update to the latest code:**
+   ```bash
+   cd usage-bar
+   git pull origin main
+   ```
+2. **Build again:**
+   ```bash
+   ./build.sh
+   ```
+3. **Still failing?** Either install full Xcode from the App Store and point the build at it with `sudo xcode-select -s /Applications/Xcode.app`, or [open an issue](https://github.com/Malgsx/usage-bar/issues) with the error output.
+
+**Note for contributors:** to keep Command Line Tools builds working, avoid SwiftUI macros such as `@State`, `@Entry` and `#Preview`. Use `ObservableObject` with `@StateObject` or `@ObservedObject` instead. You can test a Command Line Tools-only build on a Mac that also has Xcode with:
+```bash
+DEVELOPER_DIR=/Library/Developer/CommandLineTools ./build.sh
+```
 
 ## Project Structure
 
