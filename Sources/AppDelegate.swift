@@ -3,7 +3,7 @@ import SwiftUI
 import Combine
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
     private let store = UsageStore()
@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let pop = NSPopover()
         pop.behavior = .transient
         pop.animates = true
+        pop.delegate = self
         let hosting = NSHostingController(
             rootView: PopoverView(store: store, onQuit: {
                 NSApp.terminate(nil)
@@ -78,6 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
+    func popoverWillShow(_ notification: Notification) {
+        store.reload()
+    }
+
     @objc private func handleShowRequest(_ note: Notification) {
         showPopover()
     }
@@ -91,17 +96,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showPopover() {
-        if !popover.isShown { togglePopover(nil) }
+        if !popover.isShown {
+            togglePopover(nil)
+        } else {
+            store.reload()
+        }
     }
 
-    /// Shows the selected lab's logo + live percentage (number turns orange while the burst plays)
+    /// Shows the selected lab's logo + live remaining percentage (matches T3 Code's UI;
+    /// number turns orange while the burst plays or at <= 50% left)
     private func updateStatusButton() {
         guard let button = statusItem.button else { return }
         let provider = store.selectedProvider
         button.image = makeMenuBarPixelIcon(provider: provider, exploding: false)
 
         if let usage = store.selectedUsage, usage.isAvailable {
-            let text = " \(usage.roundedPercent)%"
+            let text = " \(usage.remainingPercent)%"
             let color: NSColor
             if isExploding {
                 color = .systemOrange
@@ -118,10 +128,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .baselineOffset: 0.5
             ]
             button.attributedTitle = NSAttributedString(string: text, attributes: attrs)
-            button.toolTip = "\(provider.displayName) · \(usage.roundedPercent)% used"
+            if let windowLabel = usage.primaryWindow?.label {
+                button.toolTip = "\(provider.displayName) · \(usage.remainingPercent)% left (\(windowLabel))"
+            } else {
+                button.toolTip = "\(provider.displayName) · \(usage.remainingPercent)% left"
+            }
         } else {
             button.attributedTitle = NSAttributedString(string: "")
-            button.toolTip = "\(provider.displayName) · no local quota data"
+            button.toolTip = "\(provider.displayName) · \(store.selectedUsage?.unavailableMessage ?? "no local quota data")"
         }
     }
 

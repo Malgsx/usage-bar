@@ -10,12 +10,15 @@ RESOURCES_DIR="$APP_BUNDLE/Contents/Resources"
 rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
+ARCH="$(uname -m)"
+
 swiftc \
   -O \
-  -target arm64-apple-macosx14.0 \
+  -target "${ARCH}-apple-macosx14.0" \
   -framework AppKit \
   -framework SwiftUI \
   -framework Combine \
+  -framework CoreServices \
   "$ROOT/Sources/Models.swift" \
   "$ROOT/Sources/UsageStore.swift" \
   "$ROOT/Sources/AgyUsageFallback.swift" \

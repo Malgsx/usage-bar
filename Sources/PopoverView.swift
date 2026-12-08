@@ -4,6 +4,27 @@ struct PopoverView: View {
     @ObservedObject var store: UsageStore
     var onQuit: () -> Void
 
+    private var footerStatusText: String {
+        if let checked = store.latestCheckedAt {
+            return "Checked \(checked.formatted(date: .omitted, time: .shortened))"
+        }
+        if let updated = store.lastUpdated {
+            return "Synced \(updated.formatted(date: .omitted, time: .shortened))"
+        }
+        return "Waiting for T3 cache…"
+    }
+
+    private var footerTooltip: String {
+        var parts: [String] = []
+        if let checked = store.latestCheckedAt {
+            parts.append("T3 Code last checked \(checked.formatted(date: .omitted, time: .standard))")
+        }
+        if let updated = store.lastUpdated {
+            parts.append("Usage Bar synced \(updated.formatted(date: .omitted, time: .standard))")
+        }
+        return parts.isEmpty ? "Waiting for T3 Code cache" : parts.joined(separator: " · ")
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // Minimal bold header
@@ -29,7 +50,7 @@ struct PopoverView: View {
                 .buttonStyle(.plain)
                 .help("Preview the 50% explosion on \(store.selectedProvider.displayName)")
 
-                Button(action: { store.reload() }) {
+                Button(action: { store.reload(forceFallbackRefresh: true) }) {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
@@ -49,6 +70,7 @@ struct PopoverView: View {
                 ForEach(store.effectiveProviders) { usage in
                     ProviderRowView(
                         usage: usage,
+                        now: store.now,
                         isSelected: store.selectedProvider == usage.provider,
                         isExpanded: store.expandedProvider == usage.provider,
                         explosionDate: store.explosionTriggers[usage.provider],
@@ -66,7 +88,7 @@ struct PopoverView: View {
 
             Divider().opacity(0.4)
 
-            // Minimal footer: pinned lab · sync time · quit
+            // Minimal footer: pinned lab · freshness · quit
             HStack(spacing: 8) {
                 Text("Menu bar · \(store.selectedProvider.displayName)")
                     .font(.system(size: 10.5, weight: .semibold))
@@ -76,17 +98,12 @@ struct PopoverView: View {
 
                 Spacer(minLength: 4)
 
-                Group {
-                    if let updated = store.lastUpdated {
-                        Text("Synced \(updated.formatted(date: .omitted, time: .shortened))")
-                    } else {
-                        Text("Waiting for T3 cache…")
-                    }
-                }
-                .font(.system(size: 10.5))
-                .monospacedDigit()
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
+                Text(footerStatusText)
+                    .font(.system(size: 10.5))
+                    .monospacedDigit()
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .help(footerTooltip)
 
                 Button("Quit") {
                     onQuit()
@@ -98,7 +115,7 @@ struct PopoverView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
         }
-        .frame(width: 300)
+        .frame(width: 328)
         .fixedSize(horizontal: false, vertical: true)
         .background(VisualEffectBackground())
     }
@@ -129,6 +146,7 @@ private final class RowEffectsState: ObservableObject {
 
 private struct ProviderRowView: View {
     let usage: ProviderUsage
+    let now: Date
     let isSelected: Bool
     let isExpanded: Bool
     let explosionDate: Date?
@@ -145,6 +163,11 @@ private struct ProviderRowView: View {
         if usage.isCritical { return Color(red: 0.96, green: 0.26, blue: 0.24) }
         if usage.isHalfwayOrMore { return Color(red: 0.98, green: 0.62, blue: 0.14) }
         return .primary
+    }
+
+    private var barFillFraction: CGFloat {
+        guard usage.isAvailable else { return 0 }
+        return CGFloat(usage.headlineRemainingPercent / 100.0)
     }
 
     var body: some View {
@@ -167,17 +190,22 @@ private struct ProviderRowView: View {
                             Spacer()
 
                             if usage.isAvailable {
-                                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                    Text("\(usage.roundedPercent)%")
+                                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                    Text("\(usage.remainingPercent)%")
                                         .font(.system(size: 18, weight: .heavy))
                                         .monospacedDigit()
                                         .tracking(-0.6)
                                         .foregroundStyle(accentColor)
 
+                                    Text("left")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+
                                     Image(systemName: "chevron.down")
                                         .font(.system(size: 9, weight: .bold))
                                         .foregroundStyle(.tertiary)
                                         .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                                        .padding(.leading, 1)
                                 }
                             } else {
                                 Text("—")
@@ -186,7 +214,7 @@ private struct ProviderRowView: View {
                             }
                         }
 
-                        // Crisp minimal progress bar with 50% threshold notch
+                        // Crisp minimal remaining bar with 50% threshold notch (matches T3 Code's remaining fill)
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
                                 RoundedRectangle(cornerRadius: 2, style: .continuous)
@@ -194,8 +222,8 @@ private struct ProviderRowView: View {
 
                                 RoundedRectangle(cornerRadius: 2, style: .continuous)
                                     .fill(accentColor)
-                                    .frame(width: max(0, geo.size.width * CGFloat(usage.headlinePercent / 100.0)))
-                                    .animation(.easeOut(duration: 0.25), value: usage.headlinePercent)
+                                    .frame(width: max(0, geo.size.width * barFillFraction))
+                                    .animation(.easeOut(duration: 0.25), value: barFillFraction)
 
                                 // 50% notch: quiet tick normally, glows during the explosion
                                 Rectangle()
@@ -211,14 +239,16 @@ private struct ProviderRowView: View {
                         .frame(height: 5)
 
                         HStack {
-                            Text(usage.isAvailable ? "\(usage.remainingPercent)% left" : (usage.unavailableMessage ?? "No local quota data"))
+                            Text(usage.isAvailable
+                                ? (usage.primaryWindow?.label ?? "\(usage.remainingPercent)% left")
+                                : (usage.unavailableMessage ?? "No local quota data"))
                                 .font(.system(size: 10.5, weight: .medium))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer()
                             if usage.isAvailable {
-                                Text(usage.resetLabel)
+                                Text(usage.resetLabel(relativeTo: now))
                                     .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                                     .foregroundStyle(.secondary)
                             }
@@ -247,7 +277,7 @@ private struct ProviderRowView: View {
                 if isExpanded && !usage.windows.isEmpty {
                     VStack(spacing: 9) {
                         ForEach(usage.windows) { w in
-                            WindowSubRow(window: w)
+                            WindowSubRow(window: w, now: now)
                         }
                     }
                     .padding(.horizontal, 14)
@@ -260,7 +290,7 @@ private struct ProviderRowView: View {
             // 50% Explosion Overlay directly over the provider card
             ExplosionCanvasView(
                 triggerDate: explosionDate,
-                label: "\(usage.provider.displayName.uppercased()) · \(usage.roundedPercent)%",
+                label: "\(usage.provider.displayName.uppercased()) · \(usage.remainingPercent)% LEFT",
                 duration: 1.8,
                 palette: usage.provider.burstPalette
             )
@@ -303,30 +333,34 @@ private struct ProviderRowView: View {
 
 private struct WindowSubRow: View {
     let window: UsageWindow
+    let now: Date
 
     private var fillColor: Color {
-        if window.clampedPercent >= 85 { return Color(red: 0.96, green: 0.26, blue: 0.24) }
-        if window.clampedPercent >= 50 { return Color(red: 0.98, green: 0.62, blue: 0.14) }
+        if window.isCritical { return Color(red: 0.96, green: 0.26, blue: 0.24) }
+        if window.isHalfwayOrMore { return Color(red: 0.98, green: 0.62, blue: 0.14) }
         return .primary.opacity(0.85)
     }
 
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: 6) {
-                Text(window.shortLabel)
+                Text(window.label)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                Spacer()
-                if let reset = window.resetCountdown {
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                if let reset = window.resetCountdown(relativeTo: now) {
                     Text(reset)
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.tertiary)
+                        .fixedSize()
                 }
-                Text("\(window.roundedPercent)%")
+                Text("\(window.remainingPercent)% left")
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .monospacedDigit()
-                    .foregroundStyle(window.clampedPercent >= 50 ? fillColor : .primary)
+                    .foregroundStyle(window.isHalfwayOrMore ? fillColor : .primary)
+                    .fixedSize()
             }
 
             GeometryReader { geo in
@@ -335,7 +369,7 @@ private struct WindowSubRow: View {
                         .fill(Color.primary.opacity(0.09))
                     RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                         .fill(fillColor)
-                        .frame(width: max(0, geo.size.width * CGFloat(window.clampedPercent / 100.0)))
+                        .frame(width: max(0, geo.size.width * CGFloat(window.clampedRemainingPercent / 100.0)))
                 }
             }
             .frame(height: 3)

@@ -22,16 +22,17 @@ Watch the MP4 video: [dark](assets/explosion-50-dark.mp4) or [light](assets/expl
 
 ## Features
 
-- **Live Quota Tracking (Zero Extra Auth):** Reads T3 Code's local quota caches (`~/.t3/caches/antigravity.json`, `claudeAgent.json`, and `codex.json`) in real time using macOS file-system watching. No API keys or extra logins required.
+- **Live Quota Tracking (Zero Extra Auth):** Reads T3 Code's local quota caches (`~/.t3/caches/antigravity.json`, `claudeAgent.json`, and `codex.json`) in real time using macOS FSEvents (catching both atomic renames and in-place writes, even if `~/.t3/caches` is created after launch), plus an immediate refresh whenever the popover opens and a 10-second fallback poll. No API keys or extra logins required.
+- **Exact Parity With T3 Code:** Displays remaining quota (`% left`), window labels, window order, rounding, reset countdowns, and weekly-exhaustion behavior to match what T3 Code renders in its own UI.
 - **Official Brand Logos:** Crisp official **Google Antigravity** (4-color gradient), **Claude** (`#D97757`), and **OpenAI / GPT** (adaptive monochrome) logos in both the menu bar and popover.
-- **Per-Lab Menu Bar Pinning:** Click any lab (**Antigravity**, **Claude**, or **GPT**) in the popover to pin its logo and live percentage directly to your macOS menu bar and inspect its individual quota windows (5-hour, weekly, and model pools). Your selection persists across relaunches.
+- **Per-Lab Menu Bar Pinning:** Click any lab (**Antigravity**, **Claude**, or **GPT**) in the popover to pin its logo and live remaining percentage directly to your macOS menu bar and inspect its individual quota windows (5-hour, weekly, and model pools). Your selection persists across relaunches.
 - **Banked Resets (ChatGPT):** The GPT card shows how many banked resets your ChatGPT plan has and when the next one expires (for example, "2 resets banked · next expires Dec 12"). Claude and Antigravity don't report banked resets yet, so their cards leave this line out.
-- **Automatic 50% Explosion Animation:** Whenever any subscription crosses **50%**, a soft shockwave ring and brand-color sparks pop out of the menu bar icon and drift down, the percentage turns orange, and that lab's card in the popover plays the same pop with a quick shake and a brand-color 50% tag. Click **Test 50%** in the popover anytime to preview it.
+- **Automatic 50% Explosion Animation:** Whenever any subscription crosses halfway (**50% left** or below), a soft shockwave ring and brand-color sparks pop out of the menu bar icon and drift down, the percentage turns orange, and that lab's card in the popover plays the same pop with a quick shake and a brand-color 50% tag. Click **Test 50%** in the popover anytime to preview it.
 - **Lightweight and Native:** Pure Swift, SwiftUI, and AppKit (`LSUIElement`, no Dock icon, zero external dependencies).
 
 ## Requirements
 
-- macOS 14.0 or later (Apple Silicon)
+- macOS 14.0 or later (Apple Silicon or Intel)
 - Xcode Command Line Tools (`xcode-select --install`). **Full Xcode is not required.** See [Building Without Xcode](#building-without-xcode).
 - [T3 Code](https://github.com/pingdotgg/t3code) installed and running (to populate `~/.t3/caches/*.json`)
 
@@ -145,19 +146,21 @@ Usage Bar only shows what T3 Code has cached. When T3 Code can't read a lab's li
 
 **"Sign in with Google to see Antigravity limits."** T3 Code reads Antigravity quota with a token file it expects the Antigravity CLI (`agy`) to save. On some Macs, `agy` keeps its Google login in the macOS keychain instead, so T3 Code can't read quota there even though chat works.
 
-Usage Bar handles this for you: when T3 Code has no Antigravity quota, Usage Bar runs `agy usage --json` itself (at most every 5 minutes) and shows those numbers instead. `agy` must be installed in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. You can check that it works with:
+Usage Bar handles this for you: when T3 Code has no Antigravity quota, Usage Bar runs `agy usage --json` itself on T3 Code's cadence (every 5 minutes, retrying after 30 seconds on failure, or when you click Refresh with a 15-second cooldown) and shows those numbers instead. Usage Bar looks for `agy` in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `Antigravity.app`, and `PATH`. You can check that it works with:
 ```bash
 agy usage --json
 ```
 If that prints `"status": "SUCCESS"`, the Antigravity card fills in within a few seconds. If it asks you to sign in, sign in to Antigravity (in T3 Code or with `agy`) and try again.
 
+**"Allow usage access to show this agent's limits."** Open T3 Code's Usage view and allow usage access for that provider so T3 Code can populate its cache.
+
 **"Update Antigravity to 1.5.22 or newer to see limits."** Update the Antigravity CLI, then refresh the provider in T3 Code.
 
 ## Project Structure
 
-- `Sources/Models.swift`: T3 Code cache JSON models and reset countdown formatters
+- `Sources/Models.swift`: T3 Code cache JSON models, remaining-percent rounding, window sorting, weekly-exhaustion rules, and reset countdown formatters
 - `Sources/AgyUsageFallback.swift`: Reads Antigravity quota from `agy usage --json` when T3 Code's cache has none
-- `Sources/UsageStore.swift`: File-system watcher, per-lab selection, and 50% threshold arming/re-arming
+- `Sources/UsageStore.swift`: FSEvents cache watcher, fallback poll, per-lab selection, and 50% threshold arming/re-arming
 - `Sources/PixelLogos.swift`: Official brand vector paths, color schemas, and 16x16 explosion starburst
 - `Sources/ExplosionView.swift`: Soft Pop burst for the popover cards and the menu bar overlay
 - `Sources/PopoverView.swift`: Sleek minimal SwiftUI popover UI
