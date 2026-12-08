@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // A cold `usagebar` leaves this marker instead of racing the launch with `open`
         if Self.consumeShowOnLaunchMarker() {
-            showPopover()
+            showPopoverWhenSettled()
         }
     }
 
@@ -118,20 +118,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Idempotent: does nothing if the popover is already open. A request that arrives while
-    /// the app is still launching waits (up to 2 seconds) for the menu bar to place the icon.
+    /// Idempotent: does nothing if the popover is already open. While the app is still
+    /// launching, waits (up to 2 seconds) for the menu bar to place the icon.
     private func showPopover(attempt: Int = 0) {
-        guard let frame = statusItem?.button?.window?.frame, frame.height > 0 else {
-            if attempt < 40 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                    self?.showPopover(attempt: attempt + 1)
-                }
+        if !statusItemIsPlaced() && attempt < 40 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                self?.showPopover(attempt: attempt + 1)
             }
             return
         }
-        if !popover.isShown {
+        if !popover.isShown && statusItem?.button?.window != nil {
             togglePopover(nil)
         }
+    }
+
+    /// Cold start from `usagebar`: open once the icon has its final width and position.
+    /// Opening earlier anchors the popover to an icon that is still moving (the title
+    /// appears once usage loads, and the Antigravity fallback can take a few seconds),
+    /// which on a crowded or notched menu bar detaches the popover or closes it.
+    private func showPopoverWhenSettled(attempt: Int = 0, lastFrame: NSRect = .zero) {
+        let frame = statusItem?.button?.window?.frame ?? .zero
+        let selected = store.providers.first { $0.provider == store.selectedProvider }
+        let hasReading = store.lastUpdated != nil && (selected?.windows.isEmpty == false || attempt >= 40)
+        if (hasReading && statusItemIsPlaced() && frame == lastFrame) || attempt >= 60 {
+            showPopover()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.showPopoverWhenSettled(attempt: attempt + 1, lastFrame: frame)
+        }
+    }
+
+    /// The status item's window is on screen, visible, and sitting in the menu bar.
+    private func statusItemIsPlaced() -> Bool {
+        guard let window = statusItem?.button?.window, let screen = window.screen,
+              window.frame.height > 0, window.occlusionState.contains(.visible)
+        else { return false }
+        return window.frame.maxY >= screen.frame.maxY - 1
+            && screen.frame.contains(NSPoint(x: window.frame.midX, y: window.frame.midY))
     }
 
     private func menuIcon(for provider: ProviderID) -> NSImage {
