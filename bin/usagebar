@@ -19,8 +19,13 @@ running() { pgrep -x UsageBar >/dev/null; }
 
 agent_loaded() { launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; }
 
+MARKER="$HOME/Library/Caches/$LABEL/show-on-launch"
+
+# start [show]: start Usage Bar if needed. Returns 10 when it was cold-started with
+# `show`, meaning the app opens the popover itself once ready (no `open` race).
 start() {
   running && return 0
+  if [[ "${1:-}" == show ]]; then mkdir -p "$(dirname "$MARKER")"; touch "$MARKER"; fi
   if [[ -f "$AGENT" ]]; then
     agent_loaded || launchctl bootstrap "$DOMAIN" "$AGENT" 2>/dev/null || true
     launchctl kickstart "$DOMAIN/$LABEL" >/dev/null 2>&1 || true
@@ -32,7 +37,9 @@ start() {
     exit 1
   fi
   for _ in $(seq 1 30); do running && break; sleep 0.2; done
-  running || { echo "Usage Bar did not start. Check: launchctl print $DOMAIN/$LABEL" >&2; exit 1; }
+  running || { rm -f "$MARKER"; echo "Usage Bar did not start. Check: launchctl print $DOMAIN/$LABEL" >&2; exit 1; }
+  [[ "${1:-}" == show ]] && return 10
+  return 0
 }
 
 show_popover() {
@@ -53,8 +60,8 @@ show_popover() {
 
 case "${1:-open}" in
   open|show|"")
-    start
-    show_popover
+    rc=0; start show || rc=$?
+    [[ $rc == 10 ]] || show_popover
     echo "Usage Bar is running (pid $(pgrep -x UsageBar | head -1))."
     ;;
   status)

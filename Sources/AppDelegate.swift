@@ -15,13 +15,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isExploding = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Single instance: if another copy (for example one started by the login
-        // LaunchAgent) is already running, exit quietly. Exit code 0 tells launchd
-        // not to relaunch this duplicate.
-        let me = ProcessInfo.processInfo.processIdentifier
+        // Single instance: the oldest copy wins. A newer duplicate (for example one that
+        // LaunchServices started for a usagebar:// link while the LaunchAgent copy was
+        // still launching) hands the show request to the original and exits. Exit code 0
+        // tells launchd not to relaunch it.
+        let me = NSRunningApplication.current
         if let bundleID = Bundle.main.bundleIdentifier,
            NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-               .contains(where: { $0.processIdentifier != me }) {
+               .contains(where: { $0.processIdentifier != me.processIdentifier && Self.isOlder($0, than: me) }) {
+            DistributedNotificationCenter.default().postNotificationName(
+                Self.showNotification, object: nil, userInfo: nil, deliverImmediately: true)
             exit(0)
         }
 
@@ -71,10 +74,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DistributedNotificationCenter.default().addObserver(
             self,
             selector: #selector(handleShowRequest(_:)),
-            name: Notification.Name("dev.maljch.usagebar.show"),
+            name: Self.showNotification,
             object: nil,
             suspensionBehavior: .deliverImmediately
         )
+
+        // A cold `usagebar` leaves this marker instead of racing the launch with `open`
+        if Self.consumeShowOnLaunchMarker() {
+            showPopover()
+        }
+    }
+
+    private static let showNotification = Notification.Name("dev.maljch.usagebar.show")
+
+    private static func isOlder(_ a: NSRunningApplication, than b: NSRunningApplication) -> Bool {
+        switch (a.launchDate, b.launchDate) {
+        case let (da?, db?) where da != db: return da < db
+        default: return a.processIdentifier < b.processIdentifier
+        }
+    }
+
+    /// `~/Library/Caches/dev.maljch.usagebar/show-on-launch`, written by `usagebar` just before a
+    /// cold start. Honored only if fresh, so a stale marker never pops the popover at login.
+    private static func consumeShowOnLaunchMarker() -> Bool {
+        let fm = FileManager.default
+        let url = fm.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Caches/dev.maljch.usagebar/show-on-launch")
+        guard let modified = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        else { return false }
+        try? fm.removeItem(at: url)
+        return Date().timeIntervalSince(modified) < 15
     }
 
     @objc private func handleShowRequest(_ note: Notification) {
