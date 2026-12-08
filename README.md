@@ -22,7 +22,7 @@ Watch the MP4 video: [dark](assets/explosion-50-dark.mp4) or [light](assets/expl
 
 ## Features
 
-- **Live Quota Tracking (Zero Extra Auth):** Reads T3 Code's local quota caches (`~/.t3/caches/antigravity.json`, `claudeAgent.json`, and `codex.json`) in real time using macOS FSEvents (catching both atomic renames and in-place writes, even if `~/.t3/caches` is created after launch), plus an immediate refresh whenever the popover opens and a 10-second fallback poll. No API keys or extra logins required.
+- **Live Quota Tracking (Zero Extra Auth):** Reads T3 Code's local quota caches (`~/.t3/caches/antigravity.json`, `claudeAgent.json`, and `codex.json`) in real time using macOS FSEvents (catching both atomic renames and in-place writes, even if `~/.t3/caches` is created after launch), plus a background refresh whenever the popover opens and a 10-second fallback poll. Opening and closing the popover is instant because files are read off the main thread. No API keys or extra logins required.
 - **Exact Parity With T3 Code:** Displays remaining quota (`% left`), window labels, window order, rounding, reset countdowns, and weekly-exhaustion behavior to match what T3 Code renders in its own UI.
 - **Official Brand Logos:** Crisp official **Google Antigravity** (4-color gradient), **Claude** (`#D97757`), and **OpenAI / GPT** (adaptive monochrome) logos in both the menu bar and popover.
 - **Per-Lab Menu Bar Pinning:** Click any lab (**Antigravity**, **Claude**, or **GPT**) in the popover to pin its logo and live remaining percentage directly to your macOS menu bar and inspect its individual quota windows (5-hour, weekly, and model pools). Your selection persists across relaunches.
@@ -109,44 +109,32 @@ Prefer to manage it yourself? Follow these steps in order instead of step 3:
 
 ## Building Without Xcode
 
-Usage Bar builds with only the free Xcode Command Line Tools, so you don't need to download the full Xcode app. Builds are tested against a Command Line Tools-only toolchain.
+Usage Bar builds with only the free Xcode Command Line Tools. Builds are tested against a Command Line Tools-only toolchain (`xcode-select -p` prints `/Library/Developer/CommandLineTools` when that is all you have).
 
-**Check what you have:**
-```bash
-xcode-select -p     # /Library/Developer/CommandLineTools means Command Line Tools only
-swiftc --version    # any Swift 6 toolchain works
-```
-
-**If the build fails with an error like this:**
-```
-external macro implementation type 'SwiftUIMacros.StateMacro' could not be found for macro 'State()'
-plugin for module 'SwiftUIMacros' not found
-```
-you are building an older copy of the code. Some SwiftUI features (such as `@State`) are Swift macros whose plugin only ships with full Xcode. Usage Bar no longer uses them. To fix it, follow these steps in order:
+If the build fails with `external macro implementation type 'SwiftUIMacros.StateMacro' could not be found`, you are building an older copy that used SwiftUI macros, whose plugin only ships with full Xcode. Follow these steps in order:
 
 1. **Update to the latest code:**
    ```bash
-   cd usage-bar
    git pull origin main
    ```
 2. **Build again:**
    ```bash
    ./build.sh
    ```
-3. **Still failing?** Either install full Xcode from the App Store and point the build at it with `sudo xcode-select -s /Applications/Xcode.app`, or [open an issue](https://github.com/Malgsx/usage-bar/issues) with the error output.
+3. **Still failing?** [Open an issue](https://github.com/Malgsx/usage-bar/issues) with the error output.
 
-**Note for contributors:** to keep Command Line Tools builds working, avoid SwiftUI macros such as `@State`, `@Entry` and `#Preview`. Use `ObservableObject` with `@StateObject` or `@ObservedObject` instead. You can test a Command Line Tools-only build on a Mac that also has Xcode with:
+**Note for contributors:** to keep Command Line Tools builds working, avoid SwiftUI macros such as `@State`, `@Entry` and `#Preview`. Use `ObservableObject` with `@StateObject` or `@ObservedObject` instead. On a Mac that also has Xcode, test a Command Line Tools-only build with:
 ```bash
 DEVELOPER_DIR=/Library/Developer/CommandLineTools ./build.sh
 ```
 
 ## Troubleshooting: A Card Says It Has No Quota
 
-Usage Bar only shows what T3 Code has cached. When T3 Code can't read a lab's limits, the card shows T3 Code's reason in place of the percentage.
+Usage Bar shows what T3 Code has cached, with one intentional exception for Antigravity (below). When T3 Code can't read a lab's limits, the card shows T3 Code's reason in place of the percentage.
 
 **"Sign in with Google to see Antigravity limits."** T3 Code reads Antigravity quota with a token file it expects the Antigravity CLI (`agy`) to save. On some Macs, `agy` keeps its Google login in the macOS keychain instead, so T3 Code can't read quota there even though chat works.
 
-Usage Bar handles this for you: when T3 Code has no Antigravity quota, Usage Bar runs `agy usage --json` itself on T3 Code's cadence (every 5 minutes, retrying after 30 seconds on failure, or when you click Refresh with a 15-second cooldown) and shows those numbers instead. Usage Bar looks for `agy` in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `Antigravity.app`, and `PATH`. You can check that it works with:
+Usage Bar handles this for you, and this is the only case where it reads quota from somewhere other than T3 Code's cache: when T3 Code has no Antigravity quota, Usage Bar runs `agy usage --json` itself on T3 Code's cadence (every 5 minutes, retrying after 30 seconds on failure, or when you click Refresh with a 15-second cooldown) and shows those numbers instead. If `agy` fails briefly, the last good numbers stay; if it reports that you are signed out, the card goes back to T3 Code's message. Usage Bar looks for `agy` in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `Antigravity.app`, and `PATH`. You can check that it works with:
 ```bash
 agy usage --json
 ```
@@ -160,11 +148,12 @@ If that prints `"status": "SUCCESS"`, the Antigravity card fills in within a few
 
 - `Sources/Models.swift`: T3 Code cache JSON models, remaining-percent rounding, window sorting, weekly-exhaustion rules, and reset countdown formatters
 - `Sources/AgyUsageFallback.swift`: Reads Antigravity quota from `agy usage --json` when T3 Code's cache has none
-- `Sources/UsageStore.swift`: FSEvents cache watcher, fallback poll, per-lab selection, and 50% threshold arming/re-arming
-- `Sources/PixelLogos.swift`: Official brand vector paths, color schemas, and 16x16 explosion starburst
+- `Sources/UsageStore.swift`: FSEvents cache watcher, background cache loading, fallback poll, per-lab selection, and 50% threshold arming/re-arming
+- `Sources/PixelLogos.swift`: Official brand vector paths and colors for the menu bar icon and popover logos
 - `Sources/ExplosionView.swift`: Soft Pop burst for the popover cards and the menu bar overlay
 - `Sources/PopoverView.swift`: Sleek minimal SwiftUI popover UI
-- `Sources/AppDelegate.swift`: `NSStatusBar` integration and popover anchoring
+- `Sources/AppDelegate.swift`: `NSStatusBar` integration, popover anchoring, and `usagebar://show` handling
+- `Sources/main.swift`: App entry point
 - `build.sh`: One-command `swiftc` compiler and `.app` bundler
 - `install.sh`: Builds, installs to `/Applications`, registers the keep-alive login LaunchAgent and installs the `usagebar` command (`--uninstall` to remove)
 - `bin/usagebar`: Command-line launcher (`usagebar`, `status`, `restart`, `quit`)
