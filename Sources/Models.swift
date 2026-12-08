@@ -1,6 +1,6 @@
 import Foundation
 
-enum ProviderID: String, CaseIterable, Identifiable {
+enum ProviderID: String, CaseIterable, Identifiable, Sendable {
     case antigravity
     case claude
     case gpt
@@ -24,13 +24,12 @@ enum ProviderID: String, CaseIterable, Identifiable {
     }
 }
 
-struct UsageWindow: Identifiable, Equatable {
+struct UsageWindow: Identifiable, Equatable, Sendable {
     let id: String
     let kind: String
     let label: String
     let usedPercent: Double
     let resetsAt: Date?
-    let windowDurationMins: Int?
 
     /// Matches JavaScript `Math.round(x)` for non-negative finite values (ties round toward +infinity).
     static func jsRound(_ value: Double) -> Int {
@@ -52,12 +51,9 @@ struct UsageWindow: Identifiable, Equatable {
         Self.jsRound(clampedRemainingPercent)
     }
 
-    var roundedUsedPercent: Int {
-        Self.jsRound(clampedUsedPercent)
-    }
-
+    /// Halfway styling and the 50% explosion follow the displayed number (50% left or less).
     var isHalfwayOrMore: Bool {
-        clampedUsedPercent >= 50.0
+        remainingPercent <= 50
     }
 
     var isCritical: Bool {
@@ -144,14 +140,13 @@ struct UsageWindow: Identifiable, Equatable {
                 kind: w.kind,
                 label: w.label,
                 usedPercent: 100,
-                resetsAt: effectiveReset,
-                windowDurationMins: nil
+                resetsAt: effectiveReset
             )
         }
     }
 }
 
-struct ProviderUsage: Identifiable, Equatable {
+struct ProviderUsage: Identifiable, Equatable, Sendable {
     let provider: ProviderID
     let windows: [UsageWindow]
     let checkedAt: Date?
@@ -170,26 +165,20 @@ struct ProviderUsage: Identifiable, Equatable {
         let noun = count == 1 ? "reset" : "resets"
         var text = "\(count) \(noun) banked"
         if count > 0, let expiry = bankedResetsNextExpiry {
-            let f = DateFormatter()
-            f.setLocalizedDateFormatFromTemplate("MMM d")
-            text += " · next expires \(f.string(from: expiry))"
+            text += " · next expires \(expiry.formatted(.dateTime.month(.abbreviated).day()))"
         }
         return text
     }
 
-    /// Primary headline window: most constrained window (highest usedPercent / lowest remaining),
-    /// preferring session windows if tied.
+    /// Primary headline window: most constrained window (highest clamped usedPercent),
+    /// preferring a session window on an exact tie.
     var primaryWindow: UsageWindow? {
         windows.max { a, b in
-            if abs(a.clampedUsedPercent - b.clampedUsedPercent) > 0.01 {
+            if a.clampedUsedPercent != b.clampedUsedPercent {
                 return a.clampedUsedPercent < b.clampedUsedPercent
             }
-            return (a.kind != "session") && (b.kind == "session")
+            return a.kind != "session" && b.kind == "session"
         }
-    }
-
-    var headlineUsedPercent: Double {
-        primaryWindow?.clampedUsedPercent ?? 0
     }
 
     var headlineRemainingPercent: Double {
@@ -200,30 +189,26 @@ struct ProviderUsage: Identifiable, Equatable {
         primaryWindow?.remainingPercent ?? 100
     }
 
-    var roundedUsedPercent: Int {
-        primaryWindow?.roundedUsedPercent ?? 0
-    }
-
     func resetLabel(relativeTo now: Date = Date()) -> String {
         primaryWindow?.resetCountdown(relativeTo: now) ?? "—"
     }
 
     var isHalfwayOrMore: Bool {
-        headlineUsedPercent >= 50.0
+        primaryWindow?.isHalfwayOrMore ?? false
     }
 
     var isCritical: Bool {
-        headlineUsedPercent >= 85.0
+        primaryWindow?.isCritical ?? false
     }
 }
 
 // MARK: - T3 Code Cache JSON Decoding
 
-struct T3CacheDocument: Decodable {
+struct T3CacheDocument: Decodable, Sendable {
     let usageLimits: T3UsageLimits?
 }
 
-struct T3UsageLimits: Decodable {
+struct T3UsageLimits: Decodable, Sendable {
     let checkedAt: String?
     let windows: [T3UsageWindow]?
     let resetCredits: T3ResetCredits?
@@ -250,40 +235,57 @@ struct T3UsageLimits: Decodable {
 
 /// T3 Code's explanation when it can't read a provider's limits
 /// (for example "Sign in with Google to see Antigravity limits.")
-struct T3Unavailable: Decodable {
+struct T3Unavailable: Decodable, Sendable {
     let reason: String?
     let message: String?
 }
 
-struct T3ResetCredits: Decodable {
+struct T3ResetCredits: Decodable, Sendable {
     let availableCount: Int?
     let nextExpiresAt: String?
 }
 
-struct T3UsageWindow: Decodable {
-    let id: String
-    let kind: String?
-    let label: String?
-    let usedPercent: Double?
-    let resetsAt: String?
-    let windowDurationMins: Int?
+/// One cache window, decoded on its own so a malformed element never discards the valid
+/// ones. Like T3 Code's schema, a window needs an id, a recognized kind and a numeric
+/// usedPercent; anything else decodes to `window == nil` and is skipped.
+struct T3UsageWindow: Decodable, Sendable {
+    let window: UsageWindow?
+
+    private struct Raw: Decodable {
+        let id: String
+        let kind: String
+        let label: String?
+        let usedPercent: Double
+        let resetsAt: String?
+    }
+
+    private static let kinds: Set<String> = ["session", "weekly", "monthly", "other"]
+
+    init(from decoder: Decoder) {
+        guard let raw = try? Raw(from: decoder),
+              !raw.id.isEmpty,
+              Self.kinds.contains(raw.kind),
+              raw.usedPercent.isFinite else {
+            window = nil
+            return
+        }
+        window = UsageWindow(
+            id: raw.id,
+            kind: raw.kind,
+            label: raw.label.flatMap { $0.isEmpty ? nil : $0 } ?? raw.id,
+            usedPercent: raw.usedPercent,
+            resetsAt: DateParsers.parse(raw.resetsAt)
+        )
+    }
 }
 
+/// Value-type ISO 8601 parsing (thread-safe, unlike shared ISO8601DateFormatter instances).
 enum DateParsers {
-    static let isoFractional: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-
-    static let isoPlain: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        return f
-    }()
+    private static let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let plain = Date.ISO8601FormatStyle()
 
     static func parse(_ string: String?) -> Date? {
         guard let string else { return nil }
-        return isoFractional.date(from: string) ?? isoPlain.date(from: string)
+        return (try? fractional.parse(string)) ?? (try? plain.parse(string))
     }
 }

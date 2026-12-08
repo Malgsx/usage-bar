@@ -3,13 +3,14 @@ import SwiftUI
 import Combine
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
     private let store = UsageStore()
     private let overlay = MenuBarExplosionOverlay()
     private var cancellables = Set<AnyCancellable>()
     private var iconResetWorkItem: DispatchWorkItem?
+    private var menuIcons: [ProviderID: NSImage] = [:]
     /// True while the Soft Pop burst is playing on the menu bar icon
     private var isExploding = false
 
@@ -33,18 +34,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
-            button.image = makeMenuBarPixelIcon(provider: store.selectedProvider, exploding: false)
             button.imagePosition = .imageLeading
             button.imageHugsTitle = true
             button.target = self
             button.action = #selector(togglePopover(_:))
-            button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold)
         }
 
         let pop = NSPopover()
         pop.behavior = .transient
-        pop.animates = true
-        pop.delegate = self
+        pop.animates = false
         let hosting = NSHostingController(
             rootView: PopoverView(store: store, onQuit: {
                 NSApp.terminate(nil)
@@ -52,24 +50,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         )
         hosting.sizingOptions = .preferredContentSize
         pop.contentViewController = hosting
-        self.popover = pop
+        popover = pop
+        // Build and lay out the SwiftUI view once now, offscreen, so the first open is warm
+        hosting.view.layoutSubtreeIfNeeded()
 
-        store.onThresholdExplosion = { [weak self] provider, percent in
-            self?.playMenuBarExplosion(provider: provider, percent: percent)
+        store.onThresholdExplosion = { [weak self] provider in
+            self?.playMenuBarExplosion(provider: provider)
         }
 
         // @Published emits in willSet, so hop to the next main-queue turn to read settled values
         store.$providers
-            .combineLatest(store.$simulatedProvider, store.$simulatedPercent, store.$selectedProvider)
+            .combineLatest(store.$simulation, store.$selectedProvider)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _, _, _, _ in
+            .sink { [weak self] _, _, _ in
                 self?.updateStatusButton()
             }
             .store(in: &cancellables)
 
-        updateStatusButton()
-
-        // `usagebar` CLI: posts this distributed notification to pop the popover open
+        // `usagebar` CLI fallback when `open usagebar://show` fails
         DistributedNotificationCenter.default().addObserver(
             self,
             selector: #selector(handleShowRequest(_:)),
@@ -77,10 +75,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             object: nil,
             suspensionBehavior: .deliverImmediately
         )
-    }
-
-    func popoverWillShow(_ notification: Notification) {
-        store.reload()
     }
 
     @objc private func handleShowRequest(_ note: Notification) {
@@ -95,12 +89,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    private func showPopover() {
+    /// Idempotent: does nothing if the popover is already open. A request that arrives while
+    /// the app is still launching waits (up to 2 seconds) for the menu bar to place the icon.
+    private func showPopover(attempt: Int = 0) {
+        guard let frame = statusItem?.button?.window?.frame, frame.height > 0 else {
+            if attempt < 40 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                    self?.showPopover(attempt: attempt + 1)
+                }
+            }
+            return
+        }
         if !popover.isShown {
             togglePopover(nil)
-        } else {
-            store.reload()
         }
+    }
+
+    private func menuIcon(for provider: ProviderID) -> NSImage {
+        if let cached = menuIcons[provider] { return cached }
+        let icon = makeMenuBarIcon(provider: provider)
+        menuIcons[provider] = icon
+        return icon
     }
 
     /// Shows the selected lab's logo + live remaining percentage (matches T3 Code's UI;
@@ -108,7 +117,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func updateStatusButton() {
         guard let button = statusItem.button else { return }
         let provider = store.selectedProvider
-        button.image = makeMenuBarPixelIcon(provider: provider, exploding: false)
+        let icon = menuIcon(for: provider)
+        if button.image !== icon {
+            button.image = icon
+        }
 
         if let usage = store.selectedUsage, usage.isAvailable {
             let text = " \(usage.remainingPercent)%"
@@ -139,7 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    private func playMenuBarExplosion(provider: ProviderID, percent: Int) {
+    private func playMenuBarExplosion(provider: ProviderID) {
         iconResetWorkItem?.cancel()
         isExploding = true
         updateStatusButton()
@@ -160,11 +172,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if popover.isShown {
             popover.performClose(sender)
         } else {
-            store.reload()
+            store.popoverWillOpen()
             // NSStatusBarButton is flipped, so .maxY anchors cleanly below the menu bar
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
             popover.contentViewController?.view.window?.makeKey()
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
         }
     }
 }

@@ -15,34 +15,48 @@ final class AgyUsageFallback: @unchecked Sendable {
     static let retryInterval: TimeInterval = 30
     /// Minimum cooldown for explicit manual refresh so `agy` is never hammered.
     static let manualCooldown: TimeInterval = 15
+    /// Same limits as T3 Code's own probe: 30 s timeout, 256 KiB stdout, 16 KiB stderr.
+    static let timeout: TimeInterval = 30
+    static let maxStdout = 262_144
+    static let maxStderr = 16_384
+
+    struct Snapshot: Sendable {
+        var windows: [UsageWindow] = []
+        var checkedAt: Date?
+    }
+
+    enum ProbeResult: Sendable, Equatable {
+        case success([UsageWindow])
+        /// agy says the user is signed out, or is too old to have `usage`
+        case unavailable
+        /// Anything else (timeout, crash, bad output): keep the last good quota, like T3 Code
+        case failed
+    }
 
     private let lock = NSLock()
-    private var _windows: [UsageWindow] = []
-    private var _checkedAt: Date?
+    private var _snapshot = Snapshot()
     private var _lastAttempt: Date?
     private var _lastSuccess: Date?
     private var _running = false
 
-    var windows: [UsageWindow] { lock.withLock { _windows } }
-    var checkedAt: Date? { lock.withLock { _checkedAt } }
+    var snapshot: Snapshot { lock.withLock { _snapshot } }
 
     /// Starts a background refresh if stale (or if `force` is true and past `manualCooldown`).
-    /// `completion` runs on the main queue when new data arrives.
-    func refreshIfStale(force: Bool = false, completion: @escaping @Sendable () -> Void) {
+    /// `onChange` runs on the main actor when the fallback quota changed.
+    func refreshIfStale(force: Bool = false, onChange: @escaping @MainActor @Sendable () -> Void) {
         let now = Date()
         let shouldRun: Bool = lock.withLock {
             if _running { return false }
-            if force {
-                if let last = _lastAttempt, now.timeIntervalSince(last) < Self.manualCooldown {
-                    return false
+            if let last = _lastAttempt {
+                let minInterval: TimeInterval
+                if force {
+                    minInterval = Self.manualCooldown
+                } else if let success = _lastSuccess, success >= last {
+                    minInterval = Self.refreshInterval
+                } else {
+                    minInterval = Self.retryInterval
                 }
-            } else if let lastAttempt = _lastAttempt {
-                let minInterval = (_lastSuccess != nil && _lastSuccess! >= lastAttempt)
-                    ? Self.refreshInterval
-                    : Self.retryInterval
-                if now.timeIntervalSince(lastAttempt) < minInterval {
-                    return false
-                }
+                if now.timeIntervalSince(last) < minInterval { return false }
             }
             _running = true
             _lastAttempt = now
@@ -51,18 +65,26 @@ final class AgyUsageFallback: @unchecked Sendable {
         guard shouldRun else { return }
 
         DispatchQueue.global(qos: .utility).async { [self] in
-            let result = Self.fetch()
+            let result = Self.probe()
             let finishedAt = Date()
-            lock.withLock {
+            // Always runs, so `_running` is cleared whatever the probe returned
+            let changed: Bool = lock.withLock {
                 _running = false
-                if let result {
-                    _windows = result
-                    _checkedAt = finishedAt
+                switch result {
+                case .success(let windows):
+                    _snapshot = Snapshot(windows: windows, checkedAt: finishedAt)
                     _lastSuccess = finishedAt
+                    return true
+                case .unavailable:
+                    let had = !_snapshot.windows.isEmpty
+                    _snapshot = Snapshot()
+                    return had
+                case .failed:
+                    return false
                 }
             }
-            if result != nil {
-                DispatchQueue.main.async { completion() }
+            if changed {
+                Task { @MainActor in onChange() }
             }
         }
     }
@@ -90,42 +112,57 @@ final class AgyUsageFallback: @unchecked Sendable {
         return candidates.first { fm.isExecutableFile(atPath: $0) }
     }
 
-    private static func fetch() -> [UsageWindow]? {
-        guard let agy = agyPath() else { return nil }
+    static func probe(executable: String? = nil, arguments: [String] = ["usage", "--json"],
+                      timeout: TimeInterval = AgyUsageFallback.timeout) -> ProbeResult {
+        guard let agy = executable ?? agyPath() else { return .failed }
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: agy)
-        process.arguments = ["usage", "--json"]
+        process.arguments = arguments
         var env = ProcessInfo.processInfo.environment
         env["HOME"] = FileManager.default.homeDirectoryForCurrentUser.path
         process.environment = env
         process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
-        let out = Pipe()
-        process.standardOutput = out
-        process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = errPipe
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
 
-        do { try process.run() } catch { return nil }
-
-        // 30 second timeout, like T3 Code's own probe, armed before reading stdout so a hung
-        // CLI cannot block forever.
-        let timedOutLock = NSLock()
-        var didTimeOut = false
-        let timeoutWork = DispatchWorkItem {
-            timedOutLock.withLock { didTimeOut = true }
-            if process.isRunning {
-                process.terminate()
-            }
+        let stdout = PipeCollector(outPipe, limit: maxStdout)
+        let stderr = PipeCollector(errPipe, limit: maxStderr)
+        defer {
+            stdout.finish()
+            stderr.finish()
         }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 30, execute: timeoutWork)
 
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        timeoutWork.cancel()
+        do { try process.run() } catch { return .failed }
 
-        let timedOut = timedOutLock.withLock { didTimeOut }
-        guard !timedOut, process.terminationStatus == 0 else { return nil }
-        return parse(data)
+        if exited.wait(timeout: .now() + timeout) == .timedOut {
+            process.terminate()
+            if exited.wait(timeout: .now() + 2) == .timedOut {
+                kill(process.processIdentifier, SIGKILL)
+                _ = exited.wait(timeout: .now() + 2)
+            }
+            return .failed
+        }
+        // agy has exited; a child that inherited its stdout must not keep us waiting
+        let drainDeadline = DispatchTime.now() + 1
+        _ = stdout.done.wait(timeout: drainDeadline)
+        _ = stderr.done.wait(timeout: drainDeadline)
+
+        if process.terminationStatus == 0 {
+            guard let data = stdout.data, let windows = parse(data) else { return .failed }
+            return .success(windows)
+        }
+        let message = String(decoding: stderr.data ?? Data(), as: UTF8.self)
+        if message.range(of: "please sign in", options: .caseInsensitive) != nil
+            || message.contains("unexpected argument \"usage\"") {
+            return .unavailable
+        }
+        return .failed
     }
 
     // MARK: - Parsing (mirrors T3 Code's antigravityUsageOutputToLimits)
@@ -153,11 +190,11 @@ final class AgyUsageFallback: @unchecked Sendable {
         for group in output.command?.data?.groups ?? [] {
             for bucket in group.buckets ?? [] {
                 guard let fraction = bucket.remaining_fraction, fraction.isFinite else { continue }
-                let (kind, windowLabel, mins): (String, String?, Int?) = {
+                let (kind, windowLabel): (String, String?) = {
                     switch bucket.window {
-                    case "5h": return ("session", "5-hour", 300)
-                    case "weekly": return ("weekly", "Weekly", 10080)
-                    default: return ("other", nil, nil)
+                    case "5h": return ("session", "5-hour")
+                    case "weekly": return ("weekly", "Weekly")
+                    default: return ("other", nil)
                     }
                 }()
                 var resetsAt = DateParsers.parse(bucket.reset_time)
@@ -171,11 +208,61 @@ final class AgyUsageFallback: @unchecked Sendable {
                     kind: kind,
                     label: "\(prefix) · \(suffix)",
                     usedPercent: min(max((1 - fraction) * 100, 0), 100),
-                    resetsAt: resetsAt,
-                    windowDurationMins: mins
+                    resetsAt: resetsAt
                 ))
             }
         }
         return windows.isEmpty ? nil : UsageWindow.sortT3Order(windows)
+    }
+}
+
+/// Drains one pipe without blocking, keeping at most `limit` bytes. Output past the limit
+/// marks the result invalid (`data == nil`) but is still drained so the child never stalls.
+private final class PipeCollector: @unchecked Sendable {
+    let done = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private let handle: FileHandle
+    private let limit: Int
+    private var buffer = Data()
+    private var overflowed = false
+    private var finished = false
+
+    init(_ pipe: Pipe, limit: Int) {
+        self.handle = pipe.fileHandleForReading
+        self.limit = limit
+        handle.readabilityHandler = { [weak self] h in
+            guard let self else { return }
+            var chunk = [UInt8](repeating: 0, count: 16_384)
+            let n = read(h.fileDescriptor, &chunk, chunk.count)
+            if n > 0 {
+                append(chunk[0..<n])
+            } else if n == 0 || (errno != EAGAIN && errno != EINTR) {
+                finish()
+            }
+        }
+    }
+
+    var data: Data? { lock.withLock { overflowed ? nil : buffer } }
+
+    private func append(_ bytes: ArraySlice<UInt8>) {
+        lock.withLock {
+            if overflowed || buffer.count + bytes.count > limit {
+                overflowed = true
+            } else {
+                buffer.append(contentsOf: bytes)
+            }
+        }
+    }
+
+    /// Stops reading and closes the pipe. Safe to call more than once.
+    func finish() {
+        let first: Bool = lock.withLock {
+            defer { finished = true }
+            return !finished
+        }
+        guard first else { return }
+        handle.readabilityHandler = nil
+        try? handle.close()
+        done.signal()
     }
 }

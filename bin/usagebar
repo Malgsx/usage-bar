@@ -33,14 +33,17 @@ start() {
   fi
   for _ in $(seq 1 30); do running && break; sleep 0.2; done
   running || { echo "Usage Bar did not start. Check: launchctl print $DOMAIN/$LABEL" >&2; exit 1; }
-  sleep 0.8 # give the menu bar item a moment to appear
 }
 
 show_popover() {
-  # Two routes, both harmless if the popover is already open:
-  # 1) usagebar:// URL through LaunchServices (works from SSH and agent sessions)
-  open -g "usagebar://show" >/dev/null 2>&1 || true
-  # 2) distributed notification (instant when run from the desktop session)
+  # usagebar:// through LaunchServices works from the desktop, SSH and agent sessions,
+  # and asking again while the popover is open does nothing. Right after launch `open`
+  # fails until the app can take requests, so retry for up to 3 seconds.
+  for _ in $(seq 1 30); do
+    open -g "usagebar://show" >/dev/null 2>&1 && return 0
+    sleep 0.1
+  done
+  # Fallback: distributed notification (desktop session only)
   osascript -l JavaScript -e '
     ObjC.import("Foundation");
     $.NSDistributedNotificationCenter.defaultCenter

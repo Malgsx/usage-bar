@@ -1,10 +1,10 @@
 import SwiftUI
 import AppKit
 
-/// Official 24x24 vector brand paths for Antigravity, Claude, and OpenAI/GPT,
-/// plus a 16x16 pixelated explosion burst for the 50% menu bar flash.
+/// Official 24x24 vector brand paths for Antigravity, Claude, and OpenAI/GPT.
+/// The paths are built once and never mutated, so sharing them across threads is safe.
 enum OfficialBrandPaths {
-    static let antigravity: CGPath = {
+    nonisolated(unsafe) static let antigravity: CGPath = {
         let p = CGMutablePath()
         p.move(to: CGPoint(x: 19.940, y: 20.590))
         p.addCurve(to: CGPoint(x: 21.170, y: 19.360), control1: CGPoint(x: 21.030, y: 21.410), control2: CGPoint(x: 22.670, y: 20.860))
@@ -16,171 +16,56 @@ enum OfficialBrandPaths {
         return p
     }()
 
-    static let claude: CGPath = {
+    /// Claude's starburst is all straight segments except one curve, so it is stored as
+    /// point lists: lines before the curve, the curve, then lines back to the start.
+    private static let claudeLinesBeforeCurve: [(CGFloat, CGFloat)] = [
+        (9.432, 13.308), (9.511, 13.078), (9.432, 12.950), (9.201, 12.950), (8.412, 12.902),
+        (5.716, 12.829), (3.379, 12.732), (1.114, 12.610), (0.543, 12.489), (0.009, 11.785),
+        (0.064, 11.432), (0.543, 11.111), (1.229, 11.171), (2.747, 11.275), (5.024, 11.432),
+        (6.675, 11.530), (9.122, 11.785), (9.511, 11.785), (9.565, 11.627), (9.432, 11.530),
+        (9.329, 11.432), (6.973, 9.836), (4.423, 8.148), (3.087, 7.176), (2.365, 6.684),
+        (2.001, 6.223), (1.843, 5.215), (2.498, 4.493), (3.379, 4.553), (3.603, 4.614),
+        (4.496, 5.300), (6.402, 6.776), (8.892, 8.609), (9.256, 8.913), (9.402, 8.809),
+        (9.420, 8.737), (9.256, 8.463), (7.902, 6.017), (6.457, 3.527), (5.813, 2.495),
+        (5.643, 1.876),
+    ]
+    private static let claudeLinesAfterCurve: [(CGFloat, CGFloat)] = [
+        (6.287, 0.134), (6.700, 0.000), (7.695, 0.134), (8.114, 0.498), (8.734, 1.913),
+        (9.735, 4.141), (11.290, 7.170), (11.745, 8.069), (11.988, 8.901), (12.079, 9.156),
+        (12.237, 9.156), (12.237, 9.010), (12.364, 7.304), (12.601, 5.209), (12.832, 2.514),
+        (12.911, 1.755), (13.287, 0.844), (14.034, 0.352), (14.617, 0.631), (15.096, 1.317),
+        (15.030, 1.761), (14.744, 3.612), (14.186, 6.515), (13.821, 8.457), (14.034, 8.457),
+        (14.277, 8.215), (15.260, 6.909), (16.912, 4.845), (17.640, 4.025), (18.490, 3.121),
+        (19.037, 2.690), (20.069, 2.690), (20.828, 3.819), (20.488, 4.985), (19.425, 6.332),
+        (18.545, 7.474), (17.282, 9.174), (16.493, 10.534), (16.566, 10.643), (16.754, 10.625),
+        (19.607, 10.018), (21.149, 9.738), (22.989, 9.423), (23.821, 9.811), (23.912, 10.206),
+        (23.584, 11.013), (21.617, 11.499), (19.310, 11.961), (15.874, 12.774), (15.831, 12.805),
+        (15.880, 12.865), (17.428, 13.011), (18.090, 13.047), (19.711, 13.047), (22.728, 13.272),
+        (23.517, 13.794), (23.991, 14.432), (23.912, 14.917), (22.698, 15.537), (21.058, 15.148),
+        (17.233, 14.237), (15.922, 13.909), (15.740, 13.909), (15.740, 14.019), (16.833, 15.087),
+        (18.836, 16.897), (21.344, 19.228), (21.471, 19.805), (21.150, 20.260), (20.810, 20.212),
+        (18.606, 18.554), (17.756, 17.807), (15.831, 16.186), (15.704, 16.186), (15.704, 16.356),
+        (16.147, 17.006), (18.490, 20.527), (18.612, 21.608), (18.442, 21.960), (17.835, 22.173),
+        (17.167, 22.051), (15.795, 20.127), (14.380, 17.959), (13.239, 16.016), (13.099, 16.095),
+        (12.425, 23.350), (12.109, 23.721), (11.381, 24.000), (10.774, 23.539), (10.452, 22.792),
+        (10.774, 21.316), (11.162, 19.392), (11.478, 17.862), (11.763, 15.961), (11.933, 15.330),
+        (11.921, 15.288), (11.781, 15.306), (10.349, 17.273), (8.169, 20.218), (6.445, 22.063),
+        (6.032, 22.227), (5.316, 21.857), (5.382, 21.195), (5.783, 20.606), (8.169, 17.570),
+        (9.608, 15.688), (10.537, 14.602), (10.531, 14.444), (10.476, 14.444), (4.138, 18.560),
+        (3.008, 18.706), (2.523, 18.250), (2.583, 17.504), (2.814, 17.261), (4.721, 15.949),
+    ]
+
+    nonisolated(unsafe) static let claude: CGPath = {
         let p = CGMutablePath()
         p.move(to: CGPoint(x: 4.714, y: 15.956))
-        p.addLine(to: CGPoint(x: 9.432, y: 13.308))
-        p.addLine(to: CGPoint(x: 9.511, y: 13.078))
-        p.addLine(to: CGPoint(x: 9.432, y: 12.950))
-        p.addLine(to: CGPoint(x: 9.201, y: 12.950))
-        p.addLine(to: CGPoint(x: 8.412, y: 12.902))
-        p.addLine(to: CGPoint(x: 5.716, y: 12.829))
-        p.addLine(to: CGPoint(x: 3.379, y: 12.732))
-        p.addLine(to: CGPoint(x: 1.114, y: 12.610))
-        p.addLine(to: CGPoint(x: 0.543, y: 12.489))
-        p.addLine(to: CGPoint(x: 0.009, y: 11.785))
-        p.addLine(to: CGPoint(x: 0.064, y: 11.432))
-        p.addLine(to: CGPoint(x: 0.543, y: 11.111))
-        p.addLine(to: CGPoint(x: 1.229, y: 11.171))
-        p.addLine(to: CGPoint(x: 2.747, y: 11.275))
-        p.addLine(to: CGPoint(x: 5.024, y: 11.432))
-        p.addLine(to: CGPoint(x: 6.675, y: 11.530))
-        p.addLine(to: CGPoint(x: 9.122, y: 11.785))
-        p.addLine(to: CGPoint(x: 9.511, y: 11.785))
-        p.addLine(to: CGPoint(x: 9.565, y: 11.627))
-        p.addLine(to: CGPoint(x: 9.432, y: 11.530))
-        p.addLine(to: CGPoint(x: 9.329, y: 11.432))
-        p.addLine(to: CGPoint(x: 6.973, y: 9.836))
-        p.addLine(to: CGPoint(x: 4.423, y: 8.148))
-        p.addLine(to: CGPoint(x: 3.087, y: 7.176))
-        p.addLine(to: CGPoint(x: 2.365, y: 6.684))
-        p.addLine(to: CGPoint(x: 2.001, y: 6.223))
-        p.addLine(to: CGPoint(x: 1.843, y: 5.215))
-        p.addLine(to: CGPoint(x: 2.498, y: 4.493))
-        p.addLine(to: CGPoint(x: 3.379, y: 4.553))
-        p.addLine(to: CGPoint(x: 3.603, y: 4.614))
-        p.addLine(to: CGPoint(x: 4.496, y: 5.300))
-        p.addLine(to: CGPoint(x: 6.402, y: 6.776))
-        p.addLine(to: CGPoint(x: 8.892, y: 8.609))
-        p.addLine(to: CGPoint(x: 9.256, y: 8.913))
-        p.addLine(to: CGPoint(x: 9.402, y: 8.809))
-        p.addLine(to: CGPoint(x: 9.420, y: 8.737))
-        p.addLine(to: CGPoint(x: 9.256, y: 8.463))
-        p.addLine(to: CGPoint(x: 7.902, y: 6.017))
-        p.addLine(to: CGPoint(x: 6.457, y: 3.527))
-        p.addLine(to: CGPoint(x: 5.813, y: 2.495))
-        p.addLine(to: CGPoint(x: 5.643, y: 1.876))
+        for (x, y) in claudeLinesBeforeCurve { p.addLine(to: CGPoint(x: x, y: y)) }
         p.addCurve(to: CGPoint(x: 5.540, y: 1.147), control1: CGPoint(x: 5.583, y: 1.621), control2: CGPoint(x: 5.540, y: 1.409))
-        p.addLine(to: CGPoint(x: 6.287, y: 0.134))
-        p.addLine(to: CGPoint(x: 6.700, y: 0.000))
-        p.addLine(to: CGPoint(x: 7.695, y: 0.134))
-        p.addLine(to: CGPoint(x: 8.114, y: 0.498))
-        p.addLine(to: CGPoint(x: 8.734, y: 1.913))
-        p.addLine(to: CGPoint(x: 9.735, y: 4.141))
-        p.addLine(to: CGPoint(x: 11.290, y: 7.170))
-        p.addLine(to: CGPoint(x: 11.745, y: 8.069))
-        p.addLine(to: CGPoint(x: 11.988, y: 8.901))
-        p.addLine(to: CGPoint(x: 12.079, y: 9.156))
-        p.addLine(to: CGPoint(x: 12.237, y: 9.156))
-        p.addLine(to: CGPoint(x: 12.237, y: 9.010))
-        p.addLine(to: CGPoint(x: 12.364, y: 7.304))
-        p.addLine(to: CGPoint(x: 12.601, y: 5.209))
-        p.addLine(to: CGPoint(x: 12.832, y: 2.514))
-        p.addLine(to: CGPoint(x: 12.911, y: 1.755))
-        p.addLine(to: CGPoint(x: 13.287, y: 0.844))
-        p.addLine(to: CGPoint(x: 14.034, y: 0.352))
-        p.addLine(to: CGPoint(x: 14.617, y: 0.631))
-        p.addLine(to: CGPoint(x: 15.096, y: 1.317))
-        p.addLine(to: CGPoint(x: 15.030, y: 1.761))
-        p.addLine(to: CGPoint(x: 14.744, y: 3.612))
-        p.addLine(to: CGPoint(x: 14.186, y: 6.515))
-        p.addLine(to: CGPoint(x: 13.821, y: 8.457))
-        p.addLine(to: CGPoint(x: 14.034, y: 8.457))
-        p.addLine(to: CGPoint(x: 14.277, y: 8.215))
-        p.addLine(to: CGPoint(x: 15.260, y: 6.909))
-        p.addLine(to: CGPoint(x: 16.912, y: 4.845))
-        p.addLine(to: CGPoint(x: 17.640, y: 4.025))
-        p.addLine(to: CGPoint(x: 18.490, y: 3.121))
-        p.addLine(to: CGPoint(x: 19.037, y: 2.690))
-        p.addLine(to: CGPoint(x: 20.069, y: 2.690))
-        p.addLine(to: CGPoint(x: 20.828, y: 3.819))
-        p.addLine(to: CGPoint(x: 20.488, y: 4.985))
-        p.addLine(to: CGPoint(x: 19.425, y: 6.332))
-        p.addLine(to: CGPoint(x: 18.545, y: 7.474))
-        p.addLine(to: CGPoint(x: 17.282, y: 9.174))
-        p.addLine(to: CGPoint(x: 16.493, y: 10.534))
-        p.addLine(to: CGPoint(x: 16.566, y: 10.643))
-        p.addLine(to: CGPoint(x: 16.754, y: 10.625))
-        p.addLine(to: CGPoint(x: 19.607, y: 10.018))
-        p.addLine(to: CGPoint(x: 21.149, y: 9.738))
-        p.addLine(to: CGPoint(x: 22.989, y: 9.423))
-        p.addLine(to: CGPoint(x: 23.821, y: 9.811))
-        p.addLine(to: CGPoint(x: 23.912, y: 10.206))
-        p.addLine(to: CGPoint(x: 23.584, y: 11.013))
-        p.addLine(to: CGPoint(x: 21.617, y: 11.499))
-        p.addLine(to: CGPoint(x: 19.310, y: 11.961))
-        p.addLine(to: CGPoint(x: 15.874, y: 12.774))
-        p.addLine(to: CGPoint(x: 15.831, y: 12.805))
-        p.addLine(to: CGPoint(x: 15.880, y: 12.865))
-        p.addLine(to: CGPoint(x: 17.428, y: 13.011))
-        p.addLine(to: CGPoint(x: 18.090, y: 13.047))
-        p.addLine(to: CGPoint(x: 19.711, y: 13.047))
-        p.addLine(to: CGPoint(x: 22.728, y: 13.272))
-        p.addLine(to: CGPoint(x: 23.517, y: 13.794))
-        p.addLine(to: CGPoint(x: 23.991, y: 14.432))
-        p.addLine(to: CGPoint(x: 23.912, y: 14.917))
-        p.addLine(to: CGPoint(x: 22.698, y: 15.537))
-        p.addLine(to: CGPoint(x: 21.058, y: 15.148))
-        p.addLine(to: CGPoint(x: 17.233, y: 14.237))
-        p.addLine(to: CGPoint(x: 15.922, y: 13.909))
-        p.addLine(to: CGPoint(x: 15.740, y: 13.909))
-        p.addLine(to: CGPoint(x: 15.740, y: 14.019))
-        p.addLine(to: CGPoint(x: 16.833, y: 15.087))
-        p.addLine(to: CGPoint(x: 18.836, y: 16.897))
-        p.addLine(to: CGPoint(x: 21.344, y: 19.228))
-        p.addLine(to: CGPoint(x: 21.471, y: 19.805))
-        p.addLine(to: CGPoint(x: 21.150, y: 20.260))
-        p.addLine(to: CGPoint(x: 20.810, y: 20.212))
-        p.addLine(to: CGPoint(x: 18.606, y: 18.554))
-        p.addLine(to: CGPoint(x: 17.756, y: 17.807))
-        p.addLine(to: CGPoint(x: 15.831, y: 16.186))
-        p.addLine(to: CGPoint(x: 15.704, y: 16.186))
-        p.addLine(to: CGPoint(x: 15.704, y: 16.356))
-        p.addLine(to: CGPoint(x: 16.147, y: 17.006))
-        p.addLine(to: CGPoint(x: 18.490, y: 20.527))
-        p.addLine(to: CGPoint(x: 18.612, y: 21.608))
-        p.addLine(to: CGPoint(x: 18.442, y: 21.960))
-        p.addLine(to: CGPoint(x: 17.835, y: 22.173))
-        p.addLine(to: CGPoint(x: 17.167, y: 22.051))
-        p.addLine(to: CGPoint(x: 15.795, y: 20.127))
-        p.addLine(to: CGPoint(x: 14.380, y: 17.959))
-        p.addLine(to: CGPoint(x: 13.239, y: 16.016))
-        p.addLine(to: CGPoint(x: 13.099, y: 16.095))
-        p.addLine(to: CGPoint(x: 12.425, y: 23.350))
-        p.addLine(to: CGPoint(x: 12.109, y: 23.721))
-        p.addLine(to: CGPoint(x: 11.381, y: 24.000))
-        p.addLine(to: CGPoint(x: 10.774, y: 23.539))
-        p.addLine(to: CGPoint(x: 10.452, y: 22.792))
-        p.addLine(to: CGPoint(x: 10.774, y: 21.316))
-        p.addLine(to: CGPoint(x: 11.162, y: 19.392))
-        p.addLine(to: CGPoint(x: 11.478, y: 17.862))
-        p.addLine(to: CGPoint(x: 11.763, y: 15.961))
-        p.addLine(to: CGPoint(x: 11.933, y: 15.330))
-        p.addLine(to: CGPoint(x: 11.921, y: 15.288))
-        p.addLine(to: CGPoint(x: 11.781, y: 15.306))
-        p.addLine(to: CGPoint(x: 10.349, y: 17.273))
-        p.addLine(to: CGPoint(x: 8.169, y: 20.218))
-        p.addLine(to: CGPoint(x: 6.445, y: 22.063))
-        p.addLine(to: CGPoint(x: 6.032, y: 22.227))
-        p.addLine(to: CGPoint(x: 5.316, y: 21.857))
-        p.addLine(to: CGPoint(x: 5.382, y: 21.195))
-        p.addLine(to: CGPoint(x: 5.783, y: 20.606))
-        p.addLine(to: CGPoint(x: 8.169, y: 17.570))
-        p.addLine(to: CGPoint(x: 9.608, y: 15.688))
-        p.addLine(to: CGPoint(x: 10.537, y: 14.602))
-        p.addLine(to: CGPoint(x: 10.531, y: 14.444))
-        p.addLine(to: CGPoint(x: 10.476, y: 14.444))
-        p.addLine(to: CGPoint(x: 4.138, y: 18.560))
-        p.addLine(to: CGPoint(x: 3.008, y: 18.706))
-        p.addLine(to: CGPoint(x: 2.523, y: 18.250))
-        p.addLine(to: CGPoint(x: 2.583, y: 17.504))
-        p.addLine(to: CGPoint(x: 2.814, y: 17.261))
-        p.addLine(to: CGPoint(x: 4.721, y: 15.949))
+        for (x, y) in claudeLinesAfterCurve { p.addLine(to: CGPoint(x: x, y: y)) }
         p.closeSubpath()
         return p
     }()
 
-    static let gpt: CGPath = {
+    nonisolated(unsafe) static let gpt: CGPath = {
         let p = CGMutablePath()
         p.move(to: CGPoint(x: 22.282, y: 9.821))
         p.addCurve(to: CGPoint(x: 21.766, y: 4.910), control1: CGPoint(x: 22.825, y: 8.186), control2: CGPoint(x: 22.637, y: 6.397))
@@ -278,39 +163,6 @@ enum OfficialBrandPaths {
     }
 }
 
-/// Crisp 16x16 pixel explosion starburst for the 50% menu bar flash.
-enum PixelPatterns {
-    static let gridSize = 16
-
-    static let burst: [(Int, Int, Double)] = {
-        let rows = [
-            ".......XX.......",
-            "X..............X",
-            ".XX....XX....XX.",
-            "..XXX..XX..XXX..",
-            "...XXXXXXXXXX...",
-            "...XXXXXXXXXX...",
-            "..XXXXXXXXXXXX..",
-            "X.XXXXXXXXXXXX.X",
-            "X.XXXXXXXXXXXX.X",
-            "..XXXXXXXXXXXX..",
-            "...XXXXXXXXXX...",
-            "...XXXXXXXXXX...",
-            "..XXX..XX..XXX..",
-            ".XX....XX....XX.",
-            "X..............X",
-            ".......XX......."
-        ]
-        var pts: [(Int, Int, Double)] = []
-        for (y, row) in rows.enumerated() {
-            for (x, ch) in row.enumerated() where ch == "X" {
-                pts.append((x, y, 1.0))
-            }
-        }
-        return pts
-    }()
-}
-
 /// Official brand color schemes matching T3 Code's icons:
 /// - Antigravity: Google Blue base with Green (left), Yellow (top peak), and Red (right) soft radial glows
 /// - Claude: Anthropic terracotta coral (#D97757)
@@ -361,29 +213,12 @@ enum OfficialBrandColors {
 }
 
 /// Renders the official brand logo for the macOS menu bar, optically centered in an 18x18 pt image.
-/// - Antigravity & Claude render in full official color; GPT renders as a crisp adaptive template image.
-/// - While exploding, renders the 16x16 pixel orange/yellow burst.
-func makeMenuBarPixelIcon(provider: ProviderID, exploding: Bool = false) -> NSImage {
+/// Antigravity and Claude render in full official color; GPT renders as an adaptive template image.
+/// The image is drawn on demand, so it stays sharp at any display scale.
+func makeMenuBarIcon(provider: ProviderID) -> NSImage {
     let canvasSize = NSSize(width: 18, height: 18)
     let image = NSImage(size: canvasSize, flipped: true) { rect in
         guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
-
-        if exploding {
-            let cell: CGFloat = 1.0
-            let offset: CGFloat = (rect.width - CGFloat(PixelPatterns.gridSize) * cell) / 2.0
-            for (x, y, alpha) in PixelPatterns.burst {
-                let isCore = x >= 6 && x <= 9 && y >= 6 && y <= 9
-                let color = isCore ? NSColor.systemYellow : NSColor.systemOrange
-                color.withAlphaComponent(alpha).setFill()
-                NSBezierPath(rect: NSRect(
-                    x: offset + CGFloat(x) * cell,
-                    y: offset + CGFloat(y) * cell,
-                    width: cell,
-                    height: cell
-                )).fill()
-            }
-            return true
-        }
 
         // Draw exact official 24x24 logo scaled cleanly to 15x15 pt, centered inside 18x18 pt
         let drawSize: CGFloat = 15.0
@@ -410,7 +245,7 @@ func makeMenuBarPixelIcon(provider: ProviderID, exploding: Bool = false) -> NSIm
         return true
     }
     // GPT is monochrome template so it adapts automatically to dark/light macOS menu bars
-    image.isTemplate = (!exploding && provider == .gpt)
+    image.isTemplate = provider == .gpt
     return image
 }
 
@@ -418,7 +253,6 @@ func makeMenuBarPixelIcon(provider: ProviderID, exploding: Bool = false) -> NSIm
 struct PixelLogoView: View {
     let provider: ProviderID
     var size: CGFloat = 16
-    var color: Color = .primary
 
     var body: some View {
         Canvas { context, canvasSize in

@@ -29,7 +29,7 @@ struct PopoverView: View {
         VStack(spacing: 0) {
             // Minimal bold header
             HStack(spacing: 8) {
-                PixelLogoView(provider: store.selectedProvider, size: 16, color: .primary)
+                PixelLogoView(provider: store.selectedProvider, size: 16)
                 Text("Usage")
                     .font(.system(size: 13, weight: .bold))
                     .tracking(-0.3)
@@ -50,7 +50,7 @@ struct PopoverView: View {
                 .buttonStyle(.plain)
                 .help("Preview the 50% explosion on \(store.selectedProvider.displayName)")
 
-                Button(action: { store.reload(forceFallbackRefresh: true) }) {
+                Button(action: { store.refresh(bypassCache: true, forceFallback: true) }) {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
@@ -121,6 +121,13 @@ struct PopoverView: View {
     }
 }
 
+/// Red when critical, orange at 50% left or less, else `normal`
+private func severityColor(critical: Bool, halfway: Bool, normal: Color) -> Color {
+    if critical { return Color(red: 0.96, green: 0.26, blue: 0.24) }
+    if halfway { return Color(red: 0.98, green: 0.62, blue: 0.14) }
+    return normal
+}
+
 /// Crisp damped horizontal shake. Each whole-number step of `animatableData` plays one shake,
 /// so incrementing the value inside `withAnimation(.linear)` runs it exactly once.
 private struct DampedShakeEffect: GeometryEffect {
@@ -160,9 +167,7 @@ private struct ProviderRowView: View {
     private static let glowColor = Color(red: 1.0, green: 0.62, blue: 0.16)
 
     private var accentColor: Color {
-        if usage.isCritical { return Color(red: 0.96, green: 0.26, blue: 0.24) }
-        if usage.isHalfwayOrMore { return Color(red: 0.98, green: 0.62, blue: 0.14) }
-        return .primary
+        severityColor(critical: usage.isCritical, halfway: usage.isHalfwayOrMore, normal: .primary)
     }
 
     private var barFillFraction: CGFloat {
@@ -176,11 +181,7 @@ private struct ProviderRowView: View {
                 Button(action: onSelect) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(alignment: .center, spacing: 8) {
-                            PixelLogoView(
-                                provider: usage.provider,
-                                size: 16,
-                                color: usage.isHalfwayOrMore ? accentColor : .primary
-                            )
+                            PixelLogoView(provider: usage.provider, size: 16)
 
                             Text(usage.provider.displayName)
                                 .font(.system(size: 12.5, weight: .bold))
@@ -336,9 +337,7 @@ private struct WindowSubRow: View {
     let now: Date
 
     private var fillColor: Color {
-        if window.isCritical { return Color(red: 0.96, green: 0.26, blue: 0.24) }
-        if window.isHalfwayOrMore { return Color(red: 0.98, green: 0.62, blue: 0.14) }
-        return .primary.opacity(0.85)
+        severityColor(critical: window.isCritical, halfway: window.isHalfwayOrMore, normal: .primary.opacity(0.85))
     }
 
     var body: some View {

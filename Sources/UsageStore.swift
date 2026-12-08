@@ -4,16 +4,17 @@ import CoreServices
 
 /// Watches `~/.t3/caches` via macOS FSEvents so both atomic renames (T3 Code's
 /// `writeFileStringAtomically`) and in-place writes trigger reloads well within 1 second,
-/// even if the directory is created or recreated after launch.
+/// even if the directory is created, deleted or recreated after launch.
+/// Every lifecycle change and every event callback runs on one serial queue.
 private final class CacheDirectoryWatcher: @unchecked Sendable {
     private let targetDir: URL
     private let watchedFilenames: Set<String>
     private let onChange: @Sendable () -> Void
     private let queue = DispatchQueue(label: "dev.maljch.usagebar.fsevents", qos: .utility)
-    private let stateLock = NSLock()
+    // Only touched on `queue`
     private var stream: FSEventStreamRef?
     private var watchedPath: String?
-    private var watchingTarget = false
+    private var targetPath = ""
 
     init(directory: URL, filenames: Set<String>, onChange: @escaping @Sendable () -> Void) {
         self.targetDir = directory
@@ -21,50 +22,47 @@ private final class CacheDirectoryWatcher: @unchecked Sendable {
         self.onChange = onChange
     }
 
-    var isWatchingTarget: Bool {
-        stateLock.withLock { watchingTarget && stream != nil }
+    deinit {
+        stopStream()
     }
 
-    /// Starts (or upgrades) the FSEvents stream. If `~/.t3/caches` does not exist yet,
-    /// watches `~/.t3` if present so we attach as soon as `caches` is created; if neither
-    /// exists yet, waits for `ensureStarted()` to be called by the periodic fallback poll.
+    /// Watches `~/.t3/caches` if it exists, else `~/.t3` so we attach as soon as `caches`
+    /// is created. If neither exists, the periodic poll calls this again later. Cheap when
+    /// nothing changed, so it doubles as the recovery path.
     func ensureStarted() {
-        let fm = FileManager.default
-        let targetPath = targetDir.resolvingSymlinksInPath().path
-        let parentPath = targetDir.deletingLastPathComponent().resolvingSymlinksInPath().path
+        queue.async { [self] in reconfigure() }
+    }
 
-        let desiredPath: String?
-        let desiredWatchingTarget: Bool
-        if fm.fileExists(atPath: targetPath) {
-            desiredPath = targetPath
-            desiredWatchingTarget = true
-        } else if fm.fileExists(atPath: parentPath) {
-            desiredPath = parentPath
-            desiredWatchingTarget = false
+    private static func normalize(_ path: String) -> String {
+        var p = path
+        while p.count > 1 && p.hasSuffix("/") { p.removeLast() }
+        return p
+    }
+
+    /// The real path FSEvents reports (for example /private/var for /var), or nil if missing
+    private static func realPath(_ url: URL) -> String? {
+        guard let resolved = realpath(url.path, nil) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
+    private func reconfigure() {
+        let parentURL = targetDir.deletingLastPathComponent()
+        let parentPath = Self.realPath(parentURL) ?? Self.normalize(parentURL.path)
+        let existingTarget = Self.realPath(targetDir)
+        targetPath = existingTarget ?? (parentPath as NSString).appendingPathComponent(targetDir.lastPathComponent)
+        let desired: String?
+        if existingTarget != nil {
+            desired = targetPath
+        } else if FileManager.default.fileExists(atPath: parentPath) {
+            desired = parentPath
         } else {
-            desiredPath = nil
-            desiredWatchingTarget = false
+            desired = nil
         }
+        if stream != nil && watchedPath == desired { return }
+        stopStream()
+        guard let desired else { return }
 
-        let alreadyMatching: Bool = stateLock.withLock {
-            stream != nil && watchedPath == desiredPath && watchingTarget == desiredWatchingTarget
-        }
-        if alreadyMatching { return }
-
-        guard let pathToWatch = desiredPath else {
-            stop()
-            return
-        }
-        start(on: pathToWatch, watchingTarget: desiredWatchingTarget)
-    }
-
-    func restart() {
-        stop()
-        ensureStarted()
-    }
-
-    private func start(on pathToWatch: String, watchingTarget: Bool) {
-        stop()
         var context = FSEventStreamContext(
             version: 0,
             info: Unmanaged.passUnretained(self).toOpaque(),
@@ -72,127 +70,161 @@ private final class CacheDirectoryWatcher: @unchecked Sendable {
             release: nil,
             copyDescription: nil
         )
-        let pathsToWatch = [pathToWatch] as CFArray
         let flags = FSEventStreamCreateFlags(
             kFSEventStreamCreateFlagFileEvents
                 | kFSEventStreamCreateFlagNoDefer
                 | kFSEventStreamCreateFlagUseCFTypes
                 | kFSEventStreamCreateFlagIgnoreSelf
+                | kFSEventStreamCreateFlagWatchRoot
         )
-
         let callback: FSEventStreamCallback = { _, info, numEvents, eventPaths, eventFlags, _ in
             guard let info else { return }
             let watcher = Unmanaged<CacheDirectoryWatcher>.fromOpaque(info).takeUnretainedValue()
-            watcher.handleEvents(
-                count: numEvents,
-                eventPaths: eventPaths,
-                eventFlags: eventFlags
-            )
+            watcher.handleEvents(count: numEvents, eventPaths: eventPaths, eventFlags: eventFlags)
         }
-
         guard let created = FSEventStreamCreate(
             kCFAllocatorDefault,
             callback,
             &context,
-            pathsToWatch,
+            [desired] as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
             0.15,
             flags
-        ) else {
-            return
-        }
+        ) else { return }
 
         FSEventStreamSetDispatchQueue(created, queue)
-        FSEventStreamStart(created)
-        stateLock.withLock {
-            self.stream = created
-            self.watchedPath = pathToWatch
-            self.watchingTarget = watchingTarget
+        guard FSEventStreamStart(created) else {
+            FSEventStreamInvalidate(created)
+            FSEventStreamRelease(created)
+            return
         }
+        stream = created
+        watchedPath = desired
     }
 
-    func stop() {
-        let current: FSEventStreamRef? = stateLock.withLock {
-            let s = stream
-            stream = nil
-            watchedPath = nil
-            watchingTarget = false
-            return s
-        }
-        guard let current else { return }
+    private func stopStream() {
+        guard let current = stream else { return }
+        stream = nil
+        watchedPath = nil
         FSEventStreamStop(current)
         FSEventStreamInvalidate(current)
         FSEventStreamRelease(current)
     }
 
-    deinit {
-        stop()
-    }
-
+    /// Runs on `queue`. Scans the whole batch so a relevant event and a RootChanged in the
+    /// same batch are both honored.
     private func handleEvents(
         count: Int,
         eventPaths: UnsafeMutableRawPointer,
         eventFlags: UnsafePointer<FSEventStreamEventFlags>
     ) {
-        let (currentWatchedPath, currentlyWatchingTarget) = stateLock.withLock {
-            (watchedPath, watchingTarget)
-        }
-        let targetName = targetDir.lastPathComponent
+        let paths = unsafeBitCast(eventPaths, to: CFArray.self) as? [String] ?? []
+        let rescanFlags = FSEventStreamEventFlags(
+            kFSEventStreamEventFlagRootChanged | kFSEventStreamEventFlagMustScanSubDirs
+        )
+        var relevant = paths.isEmpty
+        var reconfigureNeeded = false
 
-        guard let cfPaths = unsafeBitCast(eventPaths, to: CFArray.self) as? [String] else {
-            onChange()
-            return
-        }
-
-        var relevant = false
-        var shouldReconfigure = false
-
-        for i in 0..<min(count, cfPaths.count) {
-            let flags = eventFlags[i]
-            if (flags & FSEventStreamEventFlags(kFSEventStreamEventFlagRootChanged)) != 0 {
-                shouldReconfigure = true
+        for i in 0..<count {
+            if eventFlags[i] & rescanFlags != 0 {
                 relevant = true
-                break
+                reconfigureNeeded = true
+                continue
             }
-            if (flags & FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs)) != 0 {
+            guard i < paths.count else { continue }
+            let path = Self.normalize(paths[i])
+            if path == targetPath {
+                // `caches` itself was created, removed or renamed
                 relevant = true
-                break
-            }
-            let eventPath = cfPaths[i]
-            let filename = (eventPath as NSString).lastPathComponent
-            if !currentlyWatchingTarget {
-                if filename == targetName || watchedFilenames.contains(filename) {
-                    shouldReconfigure = true
-                    relevant = true
-                    break
-                }
-            } else if eventPath == currentWatchedPath || watchedFilenames.contains(filename) {
+                reconfigureNeeded = true
+            } else if (path as NSString).deletingLastPathComponent == targetPath,
+                      watchedFilenames.contains((path as NSString).lastPathComponent) {
                 relevant = true
-                break
             }
         }
 
-        if shouldReconfigure {
-            DispatchQueue.main.async { [weak self] in
-                self?.restart()
+        // Reconfigure after this callback returns, never from inside it
+        if reconfigureNeeded { queue.async { [self] in reconfigure() } }
+        if relevant { onChange() }
+    }
+}
+
+/// Reads and decodes the T3 Code cache files off the main thread. Decoded limits are cached
+/// by file identity (inode, modification time, size) so polling skips unchanged files.
+private final class CacheLoader: @unchecked Sendable {
+    enum FileState: Sendable {
+        case missing
+        /// Exists but could not be read or decoded (for example mid-write)
+        case unreadable
+        case loaded(T3UsageLimits?)
+    }
+
+    private struct Identity: Equatable {
+        let inode: UInt64
+        let modified: Date?
+        let size: UInt64
+    }
+
+    private let dir: URL
+    private let queue = DispatchQueue(label: "dev.maljch.usagebar.loader", qos: .userInitiated)
+    // Only touched on `queue`
+    private var cache: [ProviderID: (Identity, T3UsageLimits?)] = [:]
+
+    init(dir: URL) {
+        self.dir = dir
+    }
+
+    func load(bypassCache: Bool, completion: @escaping @MainActor @Sendable ([ProviderID: FileState]) -> Void) {
+        queue.async { [self] in
+            var states: [ProviderID: FileState] = [:]
+            for provider in ProviderID.allCases {
+                states[provider] = read(provider, bypassCache: bypassCache)
             }
+            Task { @MainActor in completion(states) }
         }
-        if relevant {
-            onChange()
+    }
+
+    private func read(_ provider: ProviderID, bypassCache: Bool) -> FileState {
+        let path = dir.appendingPathComponent(provider.cacheFilename).path
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path) else {
+            cache[provider] = nil
+            return .missing
         }
+        let identity = Identity(
+            inode: (attrs[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0,
+            modified: attrs[.modificationDate] as? Date,
+            size: (attrs[.size] as? NSNumber)?.uint64Value ?? 0
+        )
+        if !bypassCache, let (cached, limits) = cache[provider], cached == identity {
+            return .loaded(limits)
+        }
+        guard let data = FileManager.default.contents(atPath: path),
+              let doc = try? JSONDecoder().decode(T3CacheDocument.self, from: data) else {
+            cache[provider] = nil
+            return .unreadable
+        }
+        cache[provider] = (identity, doc.usageLimits)
+        return .loaded(doc.usageLimits)
     }
 }
 
 @MainActor
 final class UsageStore: ObservableObject {
     private static let selectedProviderKey = "selectedProvider"
-    static let explosionThreshold = 50.0
-    private static let fallbackPollInterval: TimeInterval = 10.0
+    private static let pollInterval: TimeInterval = 10.0
     private static let maxTransientRetries = 3
 
+    /// "Test 50%": shows `provider` at 50% used until the live reading is restored
+    struct Simulation: Equatable {
+        let provider: ProviderID
+        let startedAt: Date
+    }
+
     @Published private(set) var providers: [ProviderUsage] = []
+    /// When Usage Bar last finished reading the caches
     @Published private(set) var lastUpdated: Date?
-    @Published private(set) var now: Date = Date()
+    /// Clock for reset countdowns
+    @Published private(set) var now = Date()
     @Published var expandedProvider: ProviderID? = .antigravity
 
     /// The lab pinned into the macOS menu bar (pixel logo + live percentage)
@@ -204,17 +236,14 @@ final class UsageStore: ObservableObject {
 
     /// Map of provider -> timestamp of most recent 50% explosion trigger
     @Published var explosionTriggers: [ProviderID: Date] = [:]
+    @Published private(set) var simulation: Simulation?
 
-    /// Optional simulation override for testing the 50% explosion animation
-    @Published var simulatedProvider: ProviderID? = nil
-    @Published var simulatedPercent: Double? = nil
+    /// Called whenever a provider reaches 50% left (or the user triggers a test explosion)
+    var onThresholdExplosion: ((ProviderID) -> Void)?
 
-    /// Callback invoked whenever a provider crosses 50% (or user triggers test explosion)
-    var onThresholdExplosion: ((ProviderID, Int) -> Void)?
-
-    /// Providers whose last known reading was below 50% used (> 50% left), i.e. not yet
-    /// exploded for this quota cycle. A provider explodes once when it reaches >= 50% used
-    /// (<= 50% left) and is re-armed only after a real reading drops back under 50% used.
+    /// Providers whose last known reading showed more than 50% left, i.e. not yet exploded
+    /// for this quota cycle. A provider explodes once when it shows 50% left or less and is
+    /// re-armed only after a real reading shows more than 50% left again.
     private var armedProviders: Set<ProviderID> = []
     private var simulationToken = 0
     private var timer: Timer?
@@ -222,26 +251,23 @@ final class UsageStore: ObservableObject {
     private var retryWorkItem: DispatchWorkItem?
     private var transientFailureCounts: [ProviderID: Int] = [:]
 
-    private let cacheDir: URL
+    private let loader: CacheLoader
+    private var loadInFlight = false
+    private var pendingLoad: (bypassCache: Bool, forceFallback: Bool)?
     /// Runs `agy usage --json` when T3 Code has no Antigravity quota (see AgyUsageFallback)
     private let agyFallback = AgyUsageFallback()
 
     init(cacheDir: URL? = nil) {
-        self.cacheDir = cacheDir ?? FileManager.default.homeDirectoryForCurrentUser
+        let dir = cacheDir ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".t3/caches", isDirectory: true)
+        loader = CacheLoader(dir: dir)
         if let raw = UserDefaults.standard.string(forKey: Self.selectedProviderKey),
            let saved = ProviderID(rawValue: raw) {
             selectedProvider = saved
             expandedProvider = saved
         }
-        reload()
-        startWatching()
-    }
-
-    deinit {
-        timer?.invalidate()
-        retryWorkItem?.cancel()
-        watcher?.stop()
+        refresh()
+        startWatching(dir)
     }
 
     /// Most recent `checkedAt` reported by T3 Code (or the Antigravity CLI fallback)
@@ -255,34 +281,25 @@ final class UsageStore: ObservableObject {
     }
 
     var effectiveProviders: [ProviderUsage] {
-        providers.map { item in
-            if item.provider == simulatedProvider, let sim = simulatedPercent {
-                let updatedWindows = item.windows.enumerated().map { idx, w in
-                    if idx == 0 {
-                        return UsageWindow(
-                            id: w.id,
-                            kind: w.kind,
-                            label: w.label,
-                            usedPercent: sim,
-                            resetsAt: w.resetsAt,
-                            windowDurationMins: w.windowDurationMins
-                        )
-                    }
-                    return w
-                }
-                let fallback = updatedWindows.isEmpty
-                    ? [UsageWindow(id: "sim", kind: "session", label: "5-hour", usedPercent: sim, resetsAt: Date().addingTimeInterval(7200), windowDurationMins: 300)]
-                    : updatedWindows
-                return ProviderUsage(
-                    provider: item.provider,
-                    windows: fallback,
-                    checkedAt: Date(),
-                    isAvailable: true,
-                    bankedResets: item.bankedResets,
-                    bankedResetsNextExpiry: item.bankedResetsNextExpiry
-                )
+        guard let sim = simulation else { return providers }
+        return providers.map { item in
+            guard item.provider == sim.provider else { return item }
+            var windows = item.windows
+            if let first = windows.first {
+                windows[0] = UsageWindow(id: first.id, kind: first.kind, label: first.label,
+                                         usedPercent: 50, resetsAt: first.resetsAt)
+            } else {
+                windows = [UsageWindow(id: "sim", kind: "session", label: "5-hour", usedPercent: 50,
+                                       resetsAt: sim.startedAt.addingTimeInterval(7200))]
             }
-            return item
+            return ProviderUsage(
+                provider: item.provider,
+                windows: windows,
+                checkedAt: sim.startedAt,
+                isAvailable: true,
+                bankedResets: item.bankedResets,
+                bankedResetsNextExpiry: item.bankedResetsNextExpiry
+            )
         }
     }
 
@@ -297,144 +314,116 @@ final class UsageStore: ObservableObject {
         }
     }
 
-    func reload(forceFallbackRefresh: Bool = false) {
-        // Re-attach FSEvents if ~/.t3/caches was created or recreated since last check
-        if let watcher, !watcher.isWatchingTarget {
-            watcher.ensureStarted()
+    /// Popover opening: refresh countdowns now and ask for one background reload.
+    func popoverWillOpen() {
+        now = Date()
+        refresh()
+    }
+
+    /// Requests a background reload. Requests made while one is running are merged into a
+    /// single follow-up. `bypassCache` re-reads every file; `forceFallback` also re-runs agy.
+    func refresh(bypassCache: Bool = false, forceFallback: Bool = false) {
+        if loadInFlight {
+            let pending = pendingLoad
+            pendingLoad = (bypassCache || pending?.bypassCache == true,
+                           forceFallback || pending?.forceFallback == true)
+            return
         }
+        loadInFlight = true
+        loader.load(bypassCache: bypassCache) { [weak self] states in
+            guard let self else { return }
+            loadInFlight = false
+            apply(states, forceFallback: forceFallback)
+            if let next = pendingLoad {
+                pendingLoad = nil
+                refresh(bypassCache: next.bypassCache, forceFallback: next.forceFallback)
+            }
+        }
+    }
+
+    private func apply(_ states: [ProviderID: CacheLoader.FileState], forceFallback: Bool) {
         let currentNow = Date()
-        let previousByProvider = Dictionary(uniqueKeysWithValues: providers.map { ($0.provider, $0) })
+        let previous = Dictionary(uniqueKeysWithValues: providers.map { ($0.provider, $0) })
         var loaded: [ProviderUsage] = []
         var needsTransientRetry = false
 
         for provider in ProviderID.allCases {
-            let fileURL = cacheDir.appendingPathComponent(provider.cacheFilename)
-            let fileExists = FileManager.default.fileExists(atPath: fileURL.path)
-
-            if let data = try? Data(contentsOf: fileURL),
-               let doc = try? JSONDecoder().decode(T3CacheDocument.self, from: data) {
+            let failures = transientFailureCounts[provider] ?? 0
+            switch states[provider] ?? .missing {
+            case .loaded(let limits):
                 transientFailureCounts[provider] = 0
-
-                if let limits = doc.usageLimits {
-                    var checkedAt = DateParsers.parse(limits.checkedAt)
-                    var rawWindows: [UsageWindow] = (limits.windows ?? []).map { w in
-                        UsageWindow(
-                            id: w.id,
-                            kind: w.kind ?? "session",
-                            label: w.label ?? w.id,
-                            usedPercent: w.usedPercent ?? 0,
-                            resetsAt: DateParsers.parse(w.resetsAt),
-                            windowDurationMins: w.windowDurationMins
-                        )
-                    }
-                    rawWindows = UsageWindow.sortT3Order(rawWindows)
-                    var windows = UsageWindow.applyWeeklyExhaustion(
-                        rawWindows,
-                        provider: provider,
-                        checkedAt: checkedAt,
-                        now: currentNow
-                    )
-                    var unavailableMessage = limits.resolvedUnavailableMessage(hasWindows: !windows.isEmpty)
-
-                    if provider == .antigravity && windows.isEmpty {
-                        agyFallback.refreshIfStale(force: forceFallbackRefresh) { [weak self] in
-                            Task { @MainActor [weak self] in self?.reload() }
-                        }
-                        let fallback = agyFallback.windows
-                        if !fallback.isEmpty {
-                            windows = fallback
-                            checkedAt = agyFallback.checkedAt
-                            unavailableMessage = nil
-                        }
-                    }
-
-                    loaded.append(ProviderUsage(
-                        provider: provider,
-                        windows: windows,
-                        checkedAt: checkedAt,
-                        isAvailable: !windows.isEmpty,
-                        bankedResets: limits.resetCredits?.availableCount,
-                        bankedResetsNextExpiry: DateParsers.parse(limits.resetCredits?.nextExpiresAt),
-                        unavailableMessage: unavailableMessage
-                    ))
-                } else {
-                    loaded.append(fallbackOrUnavailable(
-                        for: provider,
-                        forceFallbackRefresh: forceFallbackRefresh
-                    ))
-                }
-            } else if fileExists,
-                      let previous = previousByProvider[provider],
-                      (transientFailureCounts[provider] ?? 0) < Self.maxTransientRetries {
+                loaded.append(usage(for: provider, limits: limits, now: currentNow, forceFallback: forceFallback))
+            case .unreadable where previous[provider] != nil && failures < Self.maxTransientRetries:
                 // Likely mid-write (non-atomic truncate/write); keep previous reading and retry quickly
-                transientFailureCounts[provider] = (transientFailureCounts[provider] ?? 0) + 1
+                transientFailureCounts[provider] = failures + 1
                 needsTransientRetry = true
-                loaded.append(previous)
-            } else {
+                loaded.append(previous[provider]!)
+            case .unreadable, .missing:
                 transientFailureCounts[provider] = 0
-                loaded.append(fallbackOrUnavailable(
-                    for: provider,
-                    forceFallbackRefresh: forceFallbackRefresh
-                ))
+                loaded.append(usage(for: provider, limits: nil, now: currentNow, forceFallback: forceFallback))
             }
         }
 
-        if loaded != self.providers {
-            self.providers = loaded
+        if loaded != providers {
+            providers = loaded
         }
-        self.now = currentNow
-        self.lastUpdated = currentNow
+        now = currentNow
+        lastUpdated = currentNow
 
+        retryWorkItem?.cancel()
+        retryWorkItem = nil
         if needsTransientRetry {
-            scheduleTransientRetry()
-        } else {
-            retryWorkItem?.cancel()
-            retryWorkItem = nil
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated { self?.refresh(bypassCache: true) }
+            }
+            retryWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
         }
 
         evaluateThresholds()
     }
 
-    private func fallbackOrUnavailable(
-        for provider: ProviderID,
-        forceFallbackRefresh: Bool
-    ) -> ProviderUsage {
-        if provider == .antigravity {
-            agyFallback.refreshIfStale(force: forceFallbackRefresh) { [weak self] in
-                Task { @MainActor [weak self] in self?.reload() }
+    private func usage(for provider: ProviderID, limits: T3UsageLimits?, now: Date, forceFallback: Bool) -> ProviderUsage {
+        var checkedAt = DateParsers.parse(limits?.checkedAt)
+        var windows = UsageWindow.applyWeeklyExhaustion(
+            UsageWindow.sortT3Order(limits?.windows?.compactMap(\.window) ?? []),
+            provider: provider,
+            checkedAt: checkedAt,
+            now: now
+        )
+        var unavailableMessage = limits?.resolvedUnavailableMessage(hasWindows: !windows.isEmpty)
+
+        if provider == .antigravity && windows.isEmpty {
+            agyFallback.refreshIfStale(force: forceFallback) { [weak self] in
+                self?.refresh()
             }
-            let fallback = agyFallback.windows
-            if !fallback.isEmpty {
-                return ProviderUsage(
-                    provider: provider,
-                    windows: fallback,
-                    checkedAt: agyFallback.checkedAt,
-                    isAvailable: true
-                )
+            let fallback = agyFallback.snapshot
+            if !fallback.windows.isEmpty {
+                windows = fallback.windows
+                checkedAt = fallback.checkedAt
+                unavailableMessage = nil
             }
         }
-        return ProviderUsage(provider: provider, windows: [], checkedAt: nil, isAvailable: false)
+
+        return ProviderUsage(
+            provider: provider,
+            windows: windows,
+            checkedAt: checkedAt,
+            isAvailable: !windows.isEmpty,
+            bankedResets: limits?.resetCredits?.availableCount,
+            bankedResetsNextExpiry: DateParsers.parse(limits?.resetCredits?.nextExpiresAt),
+            unavailableMessage: unavailableMessage
+        )
     }
 
-    private func scheduleTransientRetry() {
-        retryWorkItem?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.reload()
-            }
-        }
-        retryWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
-    }
-
-    /// Fires the explosion for every provider that went from < 50% used (> 50% left) to >= 50%
-    /// used (<= 50% left) since its last known reading. Unavailable readings are ignored so a
-    /// transient read failure can neither re-arm nor trigger a provider.
+    /// Fires the explosion for every provider that went from more than 50% left to 50% left
+    /// or less since its last known reading. Unavailable readings are ignored so a transient
+    /// read failure can neither re-arm nor trigger a provider.
     private func evaluateThresholds() {
         for item in effectiveProviders where item.isAvailable {
-            if item.headlineUsedPercent >= Self.explosionThreshold {
+            if item.isHalfwayOrMore {
                 if armedProviders.remove(item.provider) != nil {
-                    fireExplosion(for: item.provider, percent: item.remainingPercent)
+                    fireExplosion(for: item.provider)
                 }
             } else {
                 armedProviders.insert(item.provider)
@@ -442,10 +431,10 @@ final class UsageStore: ObservableObject {
         }
     }
 
-    func fireExplosion(for provider: ProviderID, percent: Int) {
+    private func fireExplosion(for provider: ProviderID) {
         let triggeredAt = Date()
         explosionTriggers[provider] = triggeredAt
-        onThresholdExplosion?(provider, percent)
+        onThresholdExplosion?(provider)
 
         // Clear trigger after the explosion completes so TimelineView stops ticking at 60Hz
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
@@ -458,17 +447,16 @@ final class UsageStore: ObservableObject {
     func triggerTestExplosion() {
         let target = selectedProvider
 
-        // Already at/over 50% used (<= 50% left) for real: replay the blast with the live reading
+        // Already at 50% left or less for real: replay the blast with the live reading
         if let live = providers.first(where: { $0.provider == target }),
-           live.isAvailable, live.headlineUsedPercent >= Self.explosionThreshold {
-            fireExplosion(for: target, percent: live.remainingPercent)
+           live.isAvailable, live.isHalfwayOrMore {
+            fireExplosion(for: target)
             return
         }
 
-        simulatedProvider = target
-        simulatedPercent = 50.0
+        simulation = Simulation(provider: target, startedAt: Date())
         armedProviders.remove(target)
-        fireExplosion(for: target, percent: 50)
+        fireExplosion(for: target)
         evaluateThresholds()
 
         // Restore live reading after 3.2 seconds
@@ -476,32 +464,33 @@ final class UsageStore: ObservableObject {
         let token = simulationToken
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { [weak self] in
             guard let self, self.simulationToken == token else { return }
-            self.simulatedProvider = nil
-            self.simulatedPercent = nil
-            // Re-arms the provider if its live usage is still under 50%
+            self.simulation = nil
+            // Re-arms the provider if its live reading is still above 50% left
             self.evaluateThresholds()
         }
     }
 
-    private func startWatching() {
-        // Fallback periodic refresh every 10s (also keeps reset countdowns fresh)
-        let pollTimer = Timer(timeInterval: Self.fallbackPollInterval, repeats: true) { [weak self] _ in
+    private func startWatching(_ dir: URL) {
+        // FSEvents stream on ~/.t3/caches for sub-second updates on both atomic renames and in-place writes
+        let filenames = Set(ProviderID.allCases.map(\.cacheFilename))
+        let fsWatcher = CacheDirectoryWatcher(directory: dir, filenames: filenames) { [weak self] in
             Task { @MainActor [weak self] in
-                self?.reload()
+                self?.refresh(bypassCache: true)
+            }
+        }
+        fsWatcher.ensureStarted()
+        watcher = fsWatcher
+
+        // Fallback poll every 10s: catches anything FSEvents missed, keeps the menu bar
+        // percentage and reset countdowns fresh, and re-attaches the watcher if needed
+        let pollTimer = Timer(timeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.watcher?.ensureStarted()
+                self?.refresh()
             }
         }
         pollTimer.tolerance = 1.0
         RunLoop.main.add(pollTimer, forMode: .common)
-        self.timer = pollTimer
-
-        // FSEvents stream on ~/.t3/caches for sub-second updates on both atomic renames and in-place writes
-        let filenames = Set(ProviderID.allCases.map(\.cacheFilename))
-        let fsWatcher = CacheDirectoryWatcher(directory: cacheDir, filenames: filenames) { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.reload()
-            }
-        }
-        fsWatcher.ensureStarted()
-        self.watcher = fsWatcher
+        timer = pollTimer
     }
 }
