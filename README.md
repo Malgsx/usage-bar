@@ -22,10 +22,11 @@ Watch the MP4 video: [dark](assets/explosion-50-dark.mp4) or [light](assets/expl
 
 ## Features
 
-- **Live Quota Tracking (Zero Extra Auth):** Reads T3 Code's local quota caches (`~/.t3/caches/antigravity.json`, `claudeAgent.json`, and `codex.json`) in real time using macOS FSEvents (catching both atomic renames and in-place writes, even if `~/.t3/caches` is created after launch), plus a background refresh whenever the popover opens and a 10-second fallback poll. Opening and closing the popover is instant because files are read off the main thread. No API keys or extra logins required.
+- **Multiple accounts:** Usage Bar reads account names and enabled instances from T3 Code’s local settings. Each Codex, Claude, or Antigravity account has its own quota, pin, and halfway alert. Rename accounts in T3 Code’s provider settings. Identical names include the instance ID so you can tell them apart. No login credentials are read.
+- **Live Quota Tracking (Zero Extra Auth):** Reads T3 Code's local quota caches (`~/.t3/caches/antigravity.json`, `claudeAgent.json`, `codex.json`, and each additional instance’s JSON file) in real time using macOS FSEvents (catching both atomic renames and in-place writes, even if `~/.t3/caches` is created after launch), plus a background refresh whenever the popover opens and a 10-second fallback poll. Opening and closing the popover is instant because files are read off the main thread. No API keys or extra logins required.
 - **Exact Parity With T3 Code:** Displays remaining quota (`% left`), window labels, window order, rounding, reset countdowns, and weekly-exhaustion behavior to match what T3 Code renders in its own UI.
 - **Official Brand Logos:** Crisp official **Google Antigravity** (4-color gradient), **Claude** (`#D97757`), and **OpenAI / GPT** (adaptive monochrome) logos in both the menu bar and popover.
-- **Per-Lab Menu Bar Pinning:** Click any lab (**Antigravity**, **Claude**, or **GPT**) in the popover to pin its logo and live remaining percentage directly to your macOS menu bar and inspect its individual quota windows (5-hour, weekly, and model pools). Your selection persists across relaunches.
+- **Per-Account Menu Bar Pinning:** Click any account (**Antigravity**, **Claude**, or **GPT**) in the popover to pin its logo and live remaining percentage directly to your macOS menu bar and inspect its individual quota windows (5-hour, weekly, and model pools). Your selection persists across relaunches.
 - **Banked Resets (ChatGPT):** The GPT card shows how many banked resets your ChatGPT plan has and when the next one expires (for example, "2 resets banked · next expires Dec 12"). Claude and Antigravity don't report banked resets yet, so their cards leave this line out.
 - **Automatic 50% Explosion Animation:** Whenever any subscription crosses halfway (**50% left** or below), a soft shockwave ring and brand-color sparks pop out of the menu bar icon and drift down, the percentage turns orange, and that lab's card in the popover plays the same pop with a quick shake and a brand-color 50% tag. Click **Test 50%** in the popover anytime to preview it.
 - **Lightweight and Native:** Pure Swift, SwiftUI, and AppKit (`LSUIElement`, no Dock icon, zero external dependencies).
@@ -148,7 +149,7 @@ If that prints `"status": "SUCCESS"`, the Antigravity card fills in within a few
 
 - `Sources/Models.swift`: T3 Code cache JSON models, remaining-percent rounding, window sorting, weekly-exhaustion rules, and reset countdown formatters
 - `Sources/AgyUsageFallback.swift`: Reads Antigravity quota from `agy usage --json` when T3 Code's cache has none
-- `Sources/UsageStore.swift`: FSEvents cache watcher, background cache loading, fallback poll, per-lab selection, and 50% threshold arming/re-arming
+- `Sources/UsageStore.swift`: FSEvents cache watcher, background cache loading, fallback poll, per-account selection, and 50% threshold arming/re-arming
 - `Sources/PixelLogos.swift`: Official brand vector paths and colors for the menu bar icon and popover logos
 - `Sources/ExplosionView.swift`: Soft Pop burst for the popover cards and the menu bar overlay
 - `Sources/PopoverView.swift`: Sleek minimal SwiftUI popover UI

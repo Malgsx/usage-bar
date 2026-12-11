@@ -15,11 +15,53 @@ enum ProviderID: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var cacheFilename: String {
+    var driver: String {
         switch self {
-        case .antigravity: return "antigravity.json"
-        case .claude: return "claudeAgent.json"
-        case .gpt: return "codex.json"
+        case .antigravity: return "antigravity"
+        case .claude: return "claudeAgent"
+        case .gpt: return "codex"
+        }
+    }
+}
+
+/// T3 keys each quota cache by instance ID. Labels can change without changing the pin.
+struct UsageAccount: Equatable, Sendable {
+    let id: String
+    let provider: ProviderID
+    let displayName: String
+
+    private struct Instance: Decodable {
+        let driver: String?
+        let displayName: String?
+        let enabled: Bool?
+    }
+
+    private struct Settings: Decodable {
+        let providerInstances: [String: Instance]?
+    }
+
+    static func accounts(settings: Data?) throws -> [UsageAccount] {
+        let instances = try settings.flatMap {
+            try JSONDecoder().decode(Settings.self, from: $0).providerInstances
+        } ?? [:]
+        return ProviderID.allCases.flatMap { provider -> [UsageAccount] in
+            let driver = provider.driver
+            var ids = instances.keys.filter { id in
+                instances[id]?.driver == driver && !id.isEmpty && !id.contains("/") &&
+                    !ProviderID.allCases.contains(where: { $0.driver == id })
+            }.sorted()
+            ids.insert(driver, at: 0)
+            ids.removeAll { instances[$0]?.enabled == false }
+            let names = ids.map { id -> String in
+                let label = instances[id]?.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let label, !label.isEmpty else { return provider.displayName }
+                return label
+            }
+            return zip(ids, names).map { id, name in
+                let duplicate = names.firstIndex(of: name) != names.lastIndex(of: name)
+                return UsageAccount(id: id, provider: provider,
+                                    displayName: duplicate ? "\(name) · \(id)" : name)
+            }
         }
     }
 }
@@ -147,7 +189,8 @@ struct UsageWindow: Identifiable, Equatable, Sendable {
 }
 
 struct ProviderUsage: Identifiable, Equatable, Sendable {
-    let provider: ProviderID
+    let account: UsageAccount
+    var provider: ProviderID { account.provider }
     let windows: [UsageWindow]
     let checkedAt: Date?
     let isAvailable: Bool
@@ -157,7 +200,7 @@ struct ProviderUsage: Identifiable, Equatable, Sendable {
     /// Why T3 Code has no quota for this lab, when it says
     var unavailableMessage: String? = nil
 
-    var id: ProviderID { provider }
+    var id: String { account.id }
 
     /// e.g. "2 resets banked · next expires Dec 12"
     var bankedResetsLabel: String? {

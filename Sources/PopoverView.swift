@@ -25,11 +25,33 @@ struct PopoverView: View {
         return parts.isEmpty ? "Waiting for T3 Code cache" : parts.joined(separator: " · ")
     }
 
+    private var accountRows: some View {
+        VStack(spacing: 1) {
+            ForEach(store.effectiveProviders) { usage in
+                ProviderRowView(
+                    usage: usage,
+                    now: store.now,
+                    isSelected: store.selectedProvider == usage.id,
+                    isExpanded: store.expandedProvider == usage.id,
+                    explosionDate: store.explosionTriggers[usage.id],
+                    onSelect: {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            store.select(usage.id)
+                        }
+                    }
+                )
+                if usage.id != store.providers.last?.id {
+                    Divider().opacity(0.35)
+                }
+            }
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // Minimal bold header
             HStack(spacing: 8) {
-                PixelLogoView(provider: store.selectedProvider, size: 16)
+                PixelLogoView(provider: store.selectedUsage?.provider ?? .antigravity, size: 16)
                 Text("Usage")
                     .font(.system(size: 13, weight: .bold))
                     .tracking(-0.3)
@@ -48,7 +70,8 @@ struct PopoverView: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .help("Preview the 50% explosion on \(store.selectedProvider.displayName)")
+                .disabled(store.providers.isEmpty)
+                .help("Preview the 50% explosion on \(store.selectedUsage?.account.displayName ?? "Usage Bar")")
 
                 Button(action: { store.refresh(bypassCache: true, forceFallback: true) }) {
                     Image(systemName: "arrow.clockwise")
@@ -65,32 +88,22 @@ struct PopoverView: View {
 
             Divider().opacity(0.4)
 
-            // Provider stack: Antigravity, Claude, GPT
-            VStack(spacing: 1) {
-                ForEach(store.effectiveProviders) { usage in
-                    ProviderRowView(
-                        usage: usage,
-                        now: store.now,
-                        isSelected: store.selectedProvider == usage.provider,
-                        isExpanded: store.expandedProvider == usage.provider,
-                        explosionDate: store.explosionTriggers[usage.provider],
-                        onSelect: {
-                            withAnimation(.snappy(duration: 0.2)) {
-                                store.select(usage.provider)
-                            }
-                        }
-                    )
-                    if usage.provider != ProviderID.allCases.last {
-                        Divider().opacity(0.35)
-                    }
-                }
+            if store.providers.isEmpty {
+                Text("No enabled accounts in T3 Code")
+                    .foregroundStyle(.secondary)
+                    .padding()
+            } else if store.providers.count > 5 {
+                ScrollView { accountRows }
+                    .frame(height: 420)
+            } else {
+                accountRows
             }
 
             Divider().opacity(0.4)
 
             // Minimal footer: pinned lab · freshness · quit
             HStack(spacing: 8) {
-                Text("Menu bar · \(store.selectedProvider.displayName)")
+                Text("Menu bar · \(store.selectedUsage?.account.displayName ?? "Usage Bar")")
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -183,7 +196,10 @@ private struct ProviderRowView: View {
                         HStack(alignment: .center, spacing: 8) {
                             PixelLogoView(provider: usage.provider, size: 16)
 
-                            Text(usage.provider.displayName)
+                            Text(usage.account.displayName)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help(usage.account.displayName)
                                 .font(.system(size: 12.5, weight: .bold))
                                 .tracking(-0.2)
                                 .foregroundStyle(.primary)
@@ -272,8 +288,8 @@ private struct ProviderRowView: View {
                 }
                 .buttonStyle(.plain)
                 .help(isSelected
-                    ? "\(usage.provider.displayName) is pinned to the menu bar"
-                    : "Pin \(usage.provider.displayName) to the menu bar")
+                    ? "\(usage.account.displayName) is pinned to the menu bar"
+                    : "Pin \(usage.account.displayName) to the menu bar")
 
                 if isExpanded && !usage.windows.isEmpty {
                     VStack(spacing: 9) {
@@ -291,7 +307,7 @@ private struct ProviderRowView: View {
             // 50% Explosion Overlay directly over the provider card
             ExplosionCanvasView(
                 triggerDate: explosionDate,
-                label: "\(usage.provider.displayName.uppercased()) · \(usage.remainingPercent)% LEFT",
+                label: "\(usage.account.displayName.uppercased()) · \(usage.remainingPercent)% LEFT",
                 duration: 1.8,
                 palette: usage.provider.burstPalette
             )

@@ -138,7 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// which on a crowded or notched menu bar detaches the popover or closes it.
     private func showPopoverWhenSettled(attempt: Int = 0, lastFrame: NSRect = .zero) {
         let frame = statusItem?.button?.window?.frame ?? .zero
-        let selected = store.providers.first { $0.provider == store.selectedProvider }
+        let selected = store.providers.first { $0.id == store.selectedProvider }
         let hasReading = store.lastUpdated != nil && (selected?.windows.isEmpty == false || attempt >= 40)
         if (hasReading && statusItemIsPlaced() && frame == lastFrame) || attempt >= 60 {
             showPopover()
@@ -169,7 +169,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// number turns orange while the burst plays or at <= 50% left)
     private func updateStatusButton() {
         guard let button = statusItem.button else { return }
-        let provider = store.selectedProvider
+        let provider = store.selectedUsage?.provider ?? .antigravity
+        let name = store.selectedUsage?.account.displayName ?? provider.displayName
         let icon = menuIcon(for: provider)
         if button.image !== icon {
             button.image = icon
@@ -194,13 +195,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ]
             button.attributedTitle = NSAttributedString(string: text, attributes: attrs)
             if let windowLabel = usage.primaryWindow?.label {
-                button.toolTip = "\(provider.displayName) · \(usage.remainingPercent)% left (\(windowLabel))"
+                button.toolTip = "\(name) · \(usage.remainingPercent)% left (\(windowLabel))"
             } else {
-                button.toolTip = "\(provider.displayName) · \(usage.remainingPercent)% left"
+                button.toolTip = "\(name) · \(usage.remainingPercent)% left"
             }
         } else {
             button.attributedTitle = NSAttributedString(string: "")
-            button.toolTip = "\(provider.displayName) · \(store.selectedUsage?.unavailableMessage ?? "no local quota data")"
+            button.toolTip = "\(name) · \(store.selectedUsage?.unavailableMessage ?? "no local quota data")"
         }
     }
 
