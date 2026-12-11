@@ -258,13 +258,21 @@ final class UsageStore: ObservableObject {
     private var retryWorkItem: DispatchWorkItem?
     private var transientFailureCounts: [String: Int] = [:]
 
+    enum RefreshStatus { case idle, refreshing, updated, partial, cached, unchanged }
+    @Published private(set) var refreshStatus: RefreshStatus = .idle
+    private let requestLimits: @Sendable () async -> Bool
+    private var manualResult: (success: Bool, previous: [String: Date], deadline: ContinuousClock.Instant)?
+    private var retryManualRead: Task<Void, Never>?
+    private var clearStatus: Task<Void, Never>?
+
     private let loader: CacheLoader
     private var loadInFlight = false
     private var pendingLoad: (bypassCache: Bool, forceFallback: Bool)?
     /// Runs `agy usage --json` when T3 Code has no Antigravity quota (see AgyUsageFallback)
     private let agyFallback = AgyUsageFallback()
 
-    init(cacheDir: URL? = nil) {
+    init(cacheDir: URL? = nil, requestLimits: @escaping @Sendable () async -> Bool = { await T3Refresh.request() }) {
+        self.requestLimits = requestLimits
         let dir = cacheDir ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".t3/caches", isDirectory: true)
         loader = CacheLoader(dir: dir)
@@ -327,6 +335,45 @@ final class UsageStore: ObservableObject {
         refresh()
     }
 
+    func refreshNow() {
+        guard refreshStatus != .refreshing else { return }
+        clearStatus?.cancel()
+        refreshStatus = .refreshing
+        let previous = Dictionary(uniqueKeysWithValues: providers.map { ($0.id, $0.checkedAt ?? .distantPast) })
+        Task {
+            let success = await requestLimits()
+            manualResult = (success, previous, .now + .seconds(4))
+            refresh(bypassCache: true, forceFallback: true)
+        }
+    }
+
+    private func finishManualRefresh() {
+        guard let result = manualResult else { return }
+        retryManualRead?.cancel()
+        // T3 can acknowledge the RPC before the last provider has published its cache.
+        let updated = providers.filter {
+            ($0.checkedAt ?? .distantPast) > (result.previous[$0.id] ?? .distantPast)
+        }
+        let pending = providers.contains {
+            $0.isAvailable && ($0.checkedAt ?? .distantPast) <= (result.previous[$0.id] ?? .distantPast)
+        }
+        if result.success && pending && ContinuousClock.now < result.deadline {
+            retryManualRead = Task {
+                try? await Task.sleep(for: .milliseconds(300))
+                if !Task.isCancelled { refresh() }
+            }
+            return
+        }
+        manualResult = nil
+        if !result.success { refreshStatus = .cached }
+        else if updated.isEmpty { refreshStatus = .unchanged }
+        else { refreshStatus = pending ? .partial : .updated }
+        clearStatus = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { self?.refreshStatus = .idle }
+        }
+    }
+
     /// Requests a background reload. Requests made while one is running are merged into a
     /// single follow-up. `bypassCache` re-reads every file; `forceFallback` also re-runs agy.
     func refresh(bypassCache: Bool = false, forceFallback: Bool = false) {
@@ -341,6 +388,7 @@ final class UsageStore: ObservableObject {
             guard let self else { return }
             loadInFlight = false
             apply(states, forceFallback: forceFallback)
+            if manualResult != nil && pendingLoad?.forceFallback != true { finishManualRefresh() }
             if let next = pendingLoad {
                 pendingLoad = nil
                 refresh(bypassCache: next.bypassCache, forceFallback: next.forceFallback)

@@ -20,6 +20,7 @@ swiftc \
   -framework Combine \
   -framework CoreServices \
   "$ROOT/Sources/Models.swift" \
+  "$ROOT/Sources/T3Refresh.swift" \
   "$ROOT/Sources/UsageStore.swift" \
   "$ROOT/Sources/AgyUsageFallback.swift" \
   "$ROOT/Sources/PixelLogos.swift" \

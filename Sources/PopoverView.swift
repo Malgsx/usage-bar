@@ -5,6 +5,14 @@ struct PopoverView: View {
     var onQuit: () -> Void
 
     private var footerStatusText: String {
+        switch store.refreshStatus {
+        case .refreshing: return "Refreshing…"
+        case .updated: return "Usage updated"
+        case .partial: return "Some readings unchanged"
+        case .cached: return "Refresh failed · cached"
+        case .unchanged: return "No new readings"
+        case .idle: break
+        }
         if let checked = store.latestCheckedAt {
             return "Checked \(checked.formatted(date: .omitted, time: .shortened))"
         }
@@ -73,14 +81,22 @@ struct PopoverView: View {
                 .disabled(store.providers.isEmpty)
                 .help("Preview the 50% explosion on \(store.selectedUsage?.account.displayName ?? "Usage Bar")")
 
-                Button(action: { store.refresh(bypassCache: true, forceFallback: true) }) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
+                Button(action: store.refreshNow) {
+                    Group {
+                        if store.refreshStatus == .refreshing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(store.refreshStatus == .refreshing)
+                .accessibilityLabel("Refresh usage")
                 .help("Refresh usage")
             }
             .padding(.horizontal, 14)
@@ -112,6 +128,7 @@ struct PopoverView: View {
                 Spacer(minLength: 4)
 
                 Text(footerStatusText)
+                    .layoutPriority(store.refreshStatus == .idle ? 0 : 2)
                     .font(.system(size: 10.5))
                     .monospacedDigit()
                     .foregroundStyle(.tertiary)

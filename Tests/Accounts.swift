@@ -39,7 +39,7 @@ struct AccountTests {
             """.utf8), to: caches.appendingPathComponent(id + ".json"))
         }
         func waitFor(line: UInt = #line, _ condition: () -> Bool) async throws {
-            for _ in 0..<100 {
+            for _ in 0..<140 {
                 if condition() { return }
                 try await Task.sleep(for: .milliseconds(50))
             }
@@ -62,6 +62,26 @@ struct AccountTests {
         precondition(store.explosionTriggers["second"] != nil && store.explosionTriggers["codex"] == nil)
         try configure("Work", enabled: false)
         try await waitFor { store.providers.count == 1 && store.selectedProvider == "codex" }
-        print("Account tests passed")
+        let manual = UsageStore(cacheDir: caches) {
+            // Same-process writes are ignored by FSEvents, so only the button reload can see this.
+            let data = Data("""
+            {"usageLimits":{"checkedAt":"2026-01-01T00:00:00Z","windows":[{"id":"main","kind":"session","usedPercent":21}]}}
+            """.utf8)
+            try? data.write(to: caches.appendingPathComponent("codex.json"), options: .atomic)
+            return true
+        }
+        try await waitFor { manual.providers.count == 1 }
+        manual.refreshNow()
+        manual.refreshNow()
+        precondition(manual.refreshStatus == .refreshing)
+        try await waitFor { manual.refreshStatus == .updated }
+        precondition(manual.selectedUsage?.remainingPercent == 79)
+        manual.refreshNow()
+        try await waitFor { manual.refreshStatus == .unchanged }
+        let offline = UsageStore(cacheDir: caches) { false }
+        offline.refreshNow()
+        try await waitFor { offline.refreshStatus == .cached }
+        precondition(offline.selectedUsage?.remainingPercent == 79)
+        print("Account and refresh tests passed")
     }
 }
