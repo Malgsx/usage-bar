@@ -332,3 +332,18 @@ enum DateParsers {
         return (try? fractional.parse(string)) ?? (try? plain.parse(string))
     }
 }
+
+/// A credit can expire without being spent. Require both a debit and restored quota.
+struct QuotaRefill: Equatable {
+    let previous: ProviderUsage
+    let started: Date
+
+    static func detected(from old: ProviderUsage, to new: ProviderUsage, at now: Date) -> Bool {
+        guard old.id == new.id, old.isAvailable, new.isAvailable,
+              let before = old.bankedResets, let after = new.bankedResets, after < before,
+              (old.bankedResetsNextExpiry ?? .distantFuture) > now else { return false }
+        return new.windows.contains { window in
+            old.windows.contains { $0.id == window.id && $0.remainingPercent < window.remainingPercent }
+        }
+    }
+}

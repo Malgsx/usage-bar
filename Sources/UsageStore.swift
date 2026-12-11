@@ -243,6 +243,10 @@ final class UsageStore: ObservableObject {
 
     /// Map of provider -> timestamp of most recent 50% explosion trigger
     @Published var explosionTriggers: [String: Date] = [:]
+    @Published private(set) var refills: [String: QuotaRefill] = [:]
+    private var pendingRefills: [String: ProviderUsage] = [:]
+    private var popoverVisible = false
+    var onPinnedRefill: ((Double, Double) -> Void)?
     @Published private(set) var simulation: Simulation?
 
     /// Called whenever a provider reaches 50% left (or the user triggers a test explosion)
@@ -329,8 +333,22 @@ final class UsageStore: ObservableObject {
         }
     }
 
-    /// Popover opening: refresh countdowns now and ask for one background reload.
+    func popoverDidClose() { popoverVisible = false }
+
+    private func showRefill(_ previous: ProviderUsage) {
+        let id = previous.id
+        let refill = QuotaRefill(previous: previous, started: Date())
+        refills[id] = refill
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
+            guard self?.refills[id]?.started == refill.started else { return }
+            self?.refills[id] = nil
+        }
+    }
+
     func popoverWillOpen() {
+        popoverVisible = true
+        for old in pendingRefills.values { showRefill(old) }
+        pendingRefills.removeAll()
         now = Date()
         refresh()
     }
@@ -425,6 +443,16 @@ final class UsageStore: ObservableObject {
             armedProviders.formIntersection(active)
             transientFailureCounts = transientFailureCounts.filter { active.contains($0.key) }
             providers = loaded
+            pendingRefills = pendingRefills.filter { active.contains($0.key) }
+            for row in loaded {
+                guard let old = previous[row.id],
+                      QuotaRefill.detected(from: old, to: row, at: currentNow) else { continue }
+                if row.id == selectedProvider {
+                    onPinnedRefill?(old.headlineRemainingPercent, row.headlineRemainingPercent)
+                }
+                if popoverVisible { showRefill(old) }
+                else { pendingRefills[row.id] = old }
+            }
             if !active.contains(selectedProvider), let first = loaded.first {
                 selectedProvider = first.id
                 expandedProvider = first.id

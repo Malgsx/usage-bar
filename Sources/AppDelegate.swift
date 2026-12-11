@@ -3,7 +3,7 @@ import SwiftUI
 import Combine
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
     private let store = UsageStore()
@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let pop = NSPopover()
+        pop.delegate = self
         pop.behavior = .transient
         pop.animates = false
         let hosting = NSHostingController(
@@ -56,6 +57,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover = pop
         // Build and lay out the SwiftUI view once now, offscreen, so the first open is warm
         hosting.view.layoutSubtreeIfNeeded()
+
+        store.onPinnedRefill = { [weak self] before, after in
+            self?.playMenuBarRefill(from: before, to: after)
+        }
 
         store.onThresholdExplosion = { [weak self] provider in
             self?.playMenuBarExplosion(provider: provider)
@@ -203,6 +208,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.attributedTitle = NSAttributedString(string: "")
             button.toolTip = "\(name) · \(store.selectedUsage?.unavailableMessage ?? "no local quota data")"
         }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        store.popoverDidClose()
+    }
+
+    private func playMenuBarRefill(from before: Double, to after: Double) {
+        guard let button = statusItem.button else { return }
+        updateStatusButton()
+        button.wantsLayer = true
+        let line = CAShapeLayer()
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 3, y: button.bounds.height - 2))
+        path.addLine(to: CGPoint(x: button.bounds.width - 3, y: button.bounds.height - 2))
+        line.path = path
+        line.strokeColor = NSColor.systemGreen.cgColor
+        line.lineWidth = 2.5
+        line.lineCap = .round
+        line.strokeEnd = CGFloat(after / 100)
+        button.layer?.addSublayer(line)
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let fill = CABasicAnimation(keyPath: "strokeEnd")
+            fill.fromValue = before / 100
+            fill.toValue = after / 100
+            fill.duration = 1.1
+            fill.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            line.add(fill, forKey: "refill")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { line.removeFromSuperlayer() }
     }
 
     private func playMenuBarExplosion(provider: ProviderID) {

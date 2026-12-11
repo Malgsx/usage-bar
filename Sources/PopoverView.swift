@@ -42,6 +42,7 @@ struct PopoverView: View {
                     isSelected: store.selectedProvider == usage.id,
                     isExpanded: store.expandedProvider == usage.id,
                     explosionDate: store.explosionTriggers[usage.id],
+                    refill: store.refills[usage.id],
                     onSelect: {
                         withAnimation(.snappy(duration: 0.2)) {
                             store.select(usage.id)
@@ -187,6 +188,7 @@ private struct ProviderRowView: View {
     let isSelected: Bool
     let isExpanded: Bool
     let explosionDate: Date?
+    let refill: QuotaRefill?
     let onSelect: () -> Void
 
     // ObservableObject + @StateObject instead of @State: @State is a macro that needs
@@ -254,10 +256,9 @@ private struct ProviderRowView: View {
                                 RoundedRectangle(cornerRadius: 2, style: .continuous)
                                     .fill(Color.primary.opacity(0.11))
 
-                                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                    .fill(accentColor)
-                                    .frame(width: max(0, geo.size.width * barFillFraction))
-                                    .animation(.easeOut(duration: 0.25), value: barFillFraction)
+                                QuotaFill(fraction: barFillFraction, color: accentColor,
+                                          previous: refill.map { CGFloat($0.previous.headlineRemainingPercent / 100) },
+                                          started: refill?.started)
 
                                 // 50% notch: quiet tick normally, glows during the explosion
                                 Rectangle()
@@ -292,10 +293,10 @@ private struct ProviderRowView: View {
                             HStack(spacing: 4) {
                                 Image(systemName: "arrow.counterclockwise.circle")
                                     .font(.system(size: 9.5, weight: .semibold))
-                                Text(banked)
+                                Text(refill == nil ? banked : "Quota reset")
                                     .font(.system(size: 10, weight: .medium))
                             }
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(refill == nil ? Color.secondary : Color.green)
                             .help("Banked resets reported by Codex for your ChatGPT plan")
                         }
                     }
@@ -311,7 +312,7 @@ private struct ProviderRowView: View {
                 if isExpanded && !usage.windows.isEmpty {
                     VStack(spacing: 9) {
                         ForEach(usage.windows) { w in
-                            WindowSubRow(window: w, now: now)
+                            WindowSubRow(window: w, now: now, refill: refill)
                         }
                     }
                     .padding(.horizontal, 14)
@@ -369,6 +370,8 @@ private struct WindowSubRow: View {
     let window: UsageWindow
     let now: Date
 
+    let refill: QuotaRefill?
+
     private var fillColor: Color {
         severityColor(critical: window.isCritical, halfway: window.isHalfwayOrMore, normal: .primary.opacity(0.85))
     }
@@ -399,9 +402,10 @@ private struct WindowSubRow: View {
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                         .fill(Color.primary.opacity(0.09))
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .fill(fillColor)
-                        .frame(width: max(0, geo.size.width * CGFloat(window.clampedRemainingPercent / 100.0)))
+                    let old = refill?.previous.windows.first { $0.id == window.id }
+                    QuotaFill(fraction: CGFloat(window.clampedRemainingPercent / 100), color: fillColor,
+                              previous: old.map { CGFloat($0.clampedRemainingPercent / 100) },
+                              started: refill?.started)
                 }
             }
             .frame(height: 3)
@@ -419,4 +423,40 @@ private struct VisualEffectBackground: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+/// Only run a frame clock during a refill. Normal readings keep their short transition.
+private struct QuotaFill: View {
+    let fraction: CGFloat
+    let color: Color
+    let previous: CGFloat?
+    let started: Date?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            if let started, let previous, previous < fraction, !reduceMotion {
+                TimelineView(.animation) { frame in
+                    let elapsed = max(0, frame.date.timeIntervalSince(started))
+                    let t = min(1, elapsed / 1.1)
+                    let progress = t * t * (3 - 2 * t)
+                    let width = geo.size.width * (previous + (fraction - previous) * progress)
+                    let glow = max(0, min(1, (1.7 - elapsed) / 0.6))
+                    Capsule()
+                        .fill(color)
+                        .overlay {
+                            Capsule().fill(LinearGradient(colors: [.green, .mint, .white],
+                                                          startPoint: .leading, endPoint: .trailing))
+                                .opacity(glow)
+                        }
+                        .frame(width: width)
+                        .shadow(color: .mint.opacity(0.65 * glow), radius: 3)
+                }
+            } else {
+                Capsule().fill(color)
+                    .frame(width: geo.size.width * fraction)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: fraction)
+            }
+        }
+    }
 }

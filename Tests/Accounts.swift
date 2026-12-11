@@ -60,6 +60,40 @@ struct AccountTests {
         try update("second", used: 60)
         try await waitFor { store.selectedUsage?.remainingPercent == 40 }
         precondition(store.explosionTriggers["second"] != nil && store.explosionTriggers["codex"] == nil)
+        func creditUpdate(_ used: Int, _ count: Int, expiry: String = "2099-01-01T00:00:00Z") throws {
+            try publish(Data("""
+            {"usageLimits":{"resetCredits":{"availableCount":\(count),"nextExpiresAt":"\(expiry)"},
+             "windows":[{"id":"main","kind":"session","usedPercent":\(used)}]}}
+            """.utf8), to: caches.appendingPathComponent("second.json"))
+        }
+        var pinnedRefills = 0
+        store.onPinnedRefill = { before, after in
+            precondition(before == 20 && after == 95)
+            pinnedRefills += 1
+        }
+        try creditUpdate(80, 3, expiry: "2000-01-01T00:00:00Z")
+        try await waitFor { store.selectedUsage?.bankedResets == 3 }
+        try creditUpdate(0, 2)
+        try await waitFor { store.selectedUsage?.bankedResets == 2 }
+        precondition(pinnedRefills == 0, "Expired credit must not trigger a reset")
+        try creditUpdate(80, 2)
+        try await waitFor { store.selectedUsage?.remainingPercent == 20 }
+        try creditUpdate(5, 1)
+        try await waitFor { pinnedRefills == 1 }
+        precondition(store.refills.isEmpty)
+        store.popoverWillOpen()
+        precondition(store.refills["second"]?.previous.remainingPercent == 20)
+        precondition(store.refills["codex"] == nil)
+        try await waitFor { store.refills.isEmpty }
+        store.popoverDidClose()
+        store.popoverWillOpen()
+        precondition(store.refills.isEmpty && pinnedRefills == 1)
+        store.select("codex")
+        try creditUpdate(75, 1)
+        try await waitFor { store.providers.last?.remainingPercent == 25 }
+        try creditUpdate(0, 0)
+        try await waitFor { store.refills["second"] != nil }
+        precondition(pinnedRefills == 1, "An unpinned reset must leave the menu item alone")
         try configure("Work", enabled: false)
         try await waitFor { store.providers.count == 1 && store.selectedProvider == "codex" }
         let manual = UsageStore(cacheDir: caches) {
@@ -82,6 +116,6 @@ struct AccountTests {
         offline.refreshNow()
         try await waitFor { offline.refreshStatus == .cached }
         precondition(offline.selectedUsage?.remainingPercent == 79)
-        print("Account and refresh tests passed")
+        print("Account, reset animation and refresh tests passed")
     }
 }
