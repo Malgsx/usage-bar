@@ -1,17 +1,46 @@
 import Foundation
 
-enum ProviderID: String, CaseIterable, Identifiable, Sendable {
+enum ProviderID: Hashable, Identifiable, Sendable {
     case antigravity
     case claude
     case gpt
+    case cursor
+    case other(String)
 
-    var id: String { rawValue }
+    static let coreProviders: [ProviderID] = [.antigravity, .claude, .gpt]
+
+    init(driver: String) {
+        switch driver {
+        case "antigravity": self = .antigravity
+        case "claudeAgent": self = .claude
+        case "codex": self = .gpt
+        case "cursor": self = .cursor
+        default: self = .other(driver)
+        }
+    }
+
+    init?(legacyRawValue: String) {
+        switch legacyRawValue {
+        case "antigravity": self = .antigravity
+        case "claude": self = .claude
+        case "gpt": self = .gpt
+        case "cursor": self = .cursor
+        default: return nil
+        }
+    }
+
+    var id: String { driver }
 
     var displayName: String {
         switch self {
         case .antigravity: return "Antigravity"
         case .claude: return "Claude"
         case .gpt: return "GPT"
+        case .cursor: return "Cursor"
+        case .other(let name):
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let first = trimmed.first else { return "Provider" }
+            return first.uppercased() + trimmed.dropFirst()
         }
     }
 
@@ -20,6 +49,8 @@ enum ProviderID: String, CaseIterable, Identifiable, Sendable {
         case .antigravity: return "antigravity"
         case .claude: return "claudeAgent"
         case .gpt: return "codex"
+        case .cursor: return "cursor"
+        case .other(let name): return name
         }
     }
 }
@@ -30,7 +61,7 @@ struct UsageAccount: Equatable, Sendable {
     let provider: ProviderID
     let displayName: String
 
-    private struct Instance: Decodable {
+    struct Instance: Decodable, Sendable {
         let driver: String?
         let displayName: String?
         let enabled: Bool?
@@ -40,28 +71,42 @@ struct UsageAccount: Equatable, Sendable {
         let providerInstances: [String: Instance]?
     }
 
-    static func accounts(settings: Data?) throws -> [UsageAccount] {
-        let instances = try settings.flatMap {
+    static func decodeInstances(settings: Data?) throws -> [String: Instance] {
+        try settings.flatMap {
             try JSONDecoder().decode(Settings.self, from: $0).providerInstances
         } ?? [:]
-        return ProviderID.allCases.flatMap { provider -> [UsageAccount] in
+    }
+
+    static func accounts(settings: Data?) throws -> [UsageAccount] {
+        let instances = try decodeInstances(settings: settings)
+        return coreAccounts(instances: instances)
+    }
+
+    static func coreAccounts(instances: [String: Instance]) -> [UsageAccount] {
+        let coreDrivers = Set(ProviderID.coreProviders.map(\.driver))
+        let raw = ProviderID.coreProviders.flatMap { provider -> [UsageAccount] in
             let driver = provider.driver
             var ids = instances.keys.filter { id in
                 instances[id]?.driver == driver && !id.isEmpty && !id.contains("/") &&
-                    !ProviderID.allCases.contains(where: { $0.driver == id })
+                    !coreDrivers.contains(id)
             }.sorted()
             ids.insert(driver, at: 0)
             ids.removeAll { instances[$0]?.enabled == false }
-            let names = ids.map { id -> String in
+            return ids.map { id in
                 let label = instances[id]?.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard let label, !label.isEmpty else { return provider.displayName }
-                return label
+                let name = (label?.isEmpty == false ? label! : provider.displayName)
+                return UsageAccount(id: id, provider: provider, displayName: name)
             }
-            return zip(ids, names).map { id, name in
-                let duplicate = names.firstIndex(of: name) != names.lastIndex(of: name)
-                return UsageAccount(id: id, provider: provider,
-                                    displayName: duplicate ? "\(name) · \(id)" : name)
-            }
+        }
+        return disambiguate(raw)
+    }
+
+    static func disambiguate(_ accounts: [UsageAccount]) -> [UsageAccount] {
+        let counts = Dictionary(accounts.map { ($0.displayName, 1) }, uniquingKeysWith: +)
+        return accounts.map { account in
+            guard (counts[account.displayName] ?? 0) > 1 else { return account }
+            return UsageAccount(id: account.id, provider: account.provider,
+                                displayName: "\(account.displayName) · \(account.id)")
         }
     }
 }
@@ -154,7 +199,7 @@ struct UsageWindow: Identifiable, Equatable, Sendable {
                 return windows.first { $0.id == "seven_day" && $0.clampedUsedPercent >= 100 }
             case .gpt:
                 return windows.first { $0.kind == "weekly" && $0.clampedUsedPercent >= 100 }
-            case .antigravity:
+            case .antigravity, .cursor, .other:
                 return nil
             }
         }()
@@ -248,7 +293,18 @@ struct ProviderUsage: Identifiable, Equatable, Sendable {
 // MARK: - T3 Code Cache JSON Decoding
 
 struct T3CacheDocument: Decodable, Sendable {
+    let driver: String?
+    let displayName: String?
+    let enabled: Bool?
     let usageLimits: T3UsageLimits?
+}
+
+extension T3UsageLimits {
+    /// True when T3 Code reports actual quota windows or an access prompt for this provider.
+    var offersUsage: Bool {
+        if needsUsageAccess == true { return true }
+        return windows?.contains(where: { $0.window != nil }) == true
+    }
 }
 
 struct T3UsageLimits: Decodable, Sendable {

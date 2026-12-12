@@ -141,6 +141,8 @@ extension ProviderID {
         case .antigravity: return [hex(0x4285F4), hex(0xEA4335), hex(0xFBBC04), hex(0x34A853)]
         case .claude:      return [hex(0xD97757), hex(0xE8916F), hex(0xF2B39A), hex(0xB85A3B)]
         case .gpt:         return [hex(0x10A37F), hex(0x0B7A5E), hex(0x34C79F), hex(0x6B7280)]
+        case .cursor:      return [hex(0x38BDF8), hex(0x818CF8), hex(0x94A3B8), hex(0x0EA5E9)]
+        case .other:       return [hex(0x6366F1), hex(0x8B5CF6), hex(0x38BDF8), hex(0x64748B)]
         }
     }
 }

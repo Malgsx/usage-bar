@@ -154,11 +154,46 @@ enum OfficialBrandPaths {
         return p
     }()
 
+    /// Cursor / Grok Build isometric hexagon with faceted inner cutout (24x24 viewBox)
+    static let cursor: CGPath = {
+        let p = CGMutablePath()
+        // Outer hexagon (clockwise)
+        p.move(to: CGPoint(x: 12.0, y: 2.0))
+        p.addLine(to: CGPoint(x: 20.66, y: 7.0))
+        p.addLine(to: CGPoint(x: 20.66, y: 17.0))
+        p.addLine(to: CGPoint(x: 12.0, y: 22.0))
+        p.addLine(to: CGPoint(x: 3.34, y: 17.0))
+        p.addLine(to: CGPoint(x: 3.34, y: 7.0))
+        p.closeSubpath()
+        // Inner right-pointing prism cutout (even-odd)
+        p.move(to: CGPoint(x: 12.0, y: 5.8))
+        p.addLine(to: CGPoint(x: 18.2, y: 12.0))
+        p.addLine(to: CGPoint(x: 12.0, y: 18.2))
+        p.addLine(to: CGPoint(x: 12.0, y: 12.0))
+        p.addLine(to: CGPoint(x: 6.4, y: 8.8))
+        p.closeSubpath()
+        return p
+    }()
+
+    /// Generic 4-point spark mark for any other T3 provider that reports usage (24x24 viewBox)
+    static let generic: CGPath = {
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: 12.0, y: 2.0))
+        p.addCurve(to: CGPoint(x: 22.0, y: 12.0), control1: CGPoint(x: 13.8, y: 8.2), control2: CGPoint(x: 15.8, y: 10.2))
+        p.addCurve(to: CGPoint(x: 12.0, y: 22.0), control1: CGPoint(x: 15.8, y: 13.8), control2: CGPoint(x: 13.8, y: 15.8))
+        p.addCurve(to: CGPoint(x: 2.0, y: 12.0), control1: CGPoint(x: 10.2, y: 15.8), control2: CGPoint(x: 8.2, y: 13.8))
+        p.addCurve(to: CGPoint(x: 12.0, y: 2.0), control1: CGPoint(x: 8.2, y: 10.2), control2: CGPoint(x: 10.2, y: 8.2))
+        p.closeSubpath()
+        return p
+    }()
+
     static func path(for provider: ProviderID) -> CGPath {
         switch provider {
         case .antigravity: return antigravity
         case .claude: return claude
         case .gpt: return gpt
+        case .cursor: return cursor
+        case .other: return generic
         }
     }
 }
@@ -236,16 +271,19 @@ func makeMenuBarIcon(provider: ProviderID) -> NSImage {
         case .claude:
             ctx.setFillColor(OfficialBrandColors.claudeNS.cgColor)
             ctx.fillPath()
-        case .gpt:
+        case .gpt, .other:
             ctx.setFillColor(NSColor.labelColor.cgColor)
             ctx.fillPath()
+        case .cursor:
+            ctx.setFillColor(NSColor.labelColor.cgColor)
+            ctx.fillPath(using: .evenOdd)
         }
 
         ctx.restoreGState()
         return true
     }
-    // GPT is monochrome template so it adapts automatically to dark/light macOS menu bars
-    image.isTemplate = provider == .gpt
+    // Monochrome icons use template mode so they adapt automatically to dark/light macOS menu bars
+    image.isTemplate = (provider != .antigravity && provider != .claude)
     return image
 }
 
@@ -290,8 +328,10 @@ struct PixelLogoView: View {
                 }
             case .claude:
                 context.fill(scaledPath, with: .color(OfficialBrandColors.claudeSwiftUI))
-            case .gpt:
+            case .gpt, .other:
                 context.fill(scaledPath, with: .color(.primary))
+            case .cursor:
+                context.fill(scaledPath, with: .color(.primary), style: FillStyle(eoFill: true))
             }
         }
         .frame(width: size, height: size)

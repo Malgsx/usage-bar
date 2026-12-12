@@ -1,6 +1,6 @@
 # Usage Bar
 
-A sleek, native macOS menu bar app inspired by and built for [**T3 Code**](https://github.com/pingdotgg/t3code) that tracks your **Antigravity**, **Claude**, and **GPT / Codex** subscription quotas live, with an automatic **50% explosion animation** that plays right in your menu bar when any subscription hits halfway.
+A sleek, native macOS menu bar app inspired by and built for [**T3 Code**](https://github.com/pingdotgg/t3code) that tracks your **Antigravity**, **Claude**, **GPT / Codex**, **Cursor / Grok Build**, and any other enabled T3 Code provider that reports subscription quotas live, with an automatic **50% explosion animation** that plays right in your menu bar when any subscription hits halfway.
 
 ## Preview
 
@@ -22,7 +22,7 @@ Watch the MP4 video: [dark](assets/explosion-50-dark.mp4) or [light](assets/expl
 
 ## Features
 
-- **Multiple accounts:** Usage Bar reads account names and enabled instances from T3 Code’s local settings. Each Codex, Claude, or Antigravity account has its own quota, pin, and halfway alert. Rename accounts in T3 Code’s provider settings. Identical names include the instance ID so you can tell them apart. No login credentials are read.
+- **Multiple accounts & dynamic providers:** Usage Bar reads account names and enabled instances from T3 Code’s local settings and automatically includes any enabled T3 provider in `~/.t3/caches/*.json` that reports `usageLimits` (such as **Cursor / Grok Build**, multiple Codex/Claude/Antigravity accounts, or future T3 providers). Each account has its own quota, pin, and halfway alert. Rename accounts in T3 Code’s provider settings. Identical names include the instance ID so you can tell them apart. No login credentials are read.
 - **Manual refresh** — Click the circular arrow to ask the running T3 Code server for fresh limits across accounts. Usage Bar uses the local T3 CLI in `~/.t3/bin` for a 45-second read-only session on loopback. If T3 is offline or incompatible, the app rereads the cache and reports the failed request. Background updates still use the cache.
 - **Live Quota Tracking (Zero Extra Auth):** Reads T3 Code's local quota caches (`~/.t3/caches/antigravity.json`, `claudeAgent.json`, `codex.json`, and each additional instance’s JSON file) in real time using macOS FSEvents (catching both atomic renames and in-place writes, even if `~/.t3/caches` is created after launch), plus a background refresh whenever the popover opens and a 10-second fallback poll. Opening and closing the popover is instant because files are read off the main thread. No API keys or extra logins required.
 - **Exact Parity With T3 Code:** Displays remaining quota (`% left`), window labels, window order, rounding, reset countdowns, and weekly-exhaustion behavior to match what T3 Code renders in its own UI.

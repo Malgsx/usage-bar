@@ -168,8 +168,8 @@ private final class CacheLoader: @unchecked Sendable {
     private let dir: URL
     private let queue = DispatchQueue(label: "dev.maljch.usagebar.loader", qos: .userInitiated)
     // Only touched on `queue`
-    private var accounts: [UsageAccount] = []
-    private var cache: [String: (Identity, T3UsageLimits?)] = [:]
+    private var instances: [String: UsageAccount.Instance] = [:]
+    private var cache: [String: (Identity, T3CacheDocument)] = [:]
 
     init(dir: URL) {
         self.dir = dir
@@ -180,18 +180,78 @@ private final class CacheLoader: @unchecked Sendable {
             let settings = dir.deletingLastPathComponent().appendingPathComponent("userdata/settings.json")
             do {
                 let data = FileManager.default.fileExists(atPath: settings.path) ? try Data(contentsOf: settings) : nil
-                accounts = try UsageAccount.accounts(settings: data)
+                instances = try UsageAccount.decodeInstances(settings: data)
             } catch {
                 // Keep the last complete configuration during a partial settings write.
             }
-            let active = Set(accounts.map(\.id))
-            cache = cache.filter { active.contains($0.key) }
-            let states = accounts.map { ($0, read($0.id, bypassCache: bypassCache)) }
+
+            let core = UsageAccount.coreAccounts(instances: instances)
+            let coreIDs = Set(core.map(\.id))
+            let disabledCoreDrivers = Set(
+                ProviderID.coreProviders.map(\.driver).filter { instances[$0]?.enabled == false }
+            )
+
+            // Discover any other enabled T3 provider in ~/.t3/caches/*.json that offers usageLimits
+            let cacheFiles = (try? FileManager.default.contentsOfDirectory(
+                at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+            )) ?? []
+
+            var dynamic: [(UsageAccount, FileState)] = []
+            var seenIDs = coreIDs
+
+            for fileURL in cacheFiles where fileURL.pathExtension == "json" {
+                let id = fileURL.deletingPathExtension().lastPathComponent
+                guard !id.isEmpty, !id.contains("/"), !id.hasPrefix("."),
+                      !coreIDs.contains(id), !disabledCoreDrivers.contains(id) else { continue }
+                let instance = instances[id]
+                if instance?.enabled == false { continue }
+
+                seenIDs.insert(id)
+                guard case .loaded(let doc) = readDocument(id, bypassCache: bypassCache) else { continue }
+                if instance?.enabled != true && doc.enabled == false { continue }
+                guard let limits = doc.usageLimits, limits.offersUsage else { continue }
+
+                let driver = instance?.driver ?? doc.driver ?? id
+                let provider = ProviderID(driver: driver)
+                let label = instance?.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let docLabel = doc.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let name = (label?.isEmpty == false ? label! : nil)
+                    ?? (docLabel?.isEmpty == false ? docLabel! : nil)
+                    ?? provider.displayName
+                let account = UsageAccount(id: id, provider: provider, displayName: name)
+                dynamic.append((account, .loaded(limits)))
+            }
+
+            dynamic.sort { lhs, rhs in
+                let cmp = lhs.0.displayName.localizedCaseInsensitiveCompare(rhs.0.displayName)
+                if cmp != .orderedSame { return cmp == .orderedAscending }
+                return lhs.0.id < rhs.0.id
+            }
+
+            cache = cache.filter { seenIDs.contains($0.key) }
+
+            let coreStates: [(UsageAccount, FileState)] = core.map { account in
+                switch readDocument(account.id, bypassCache: bypassCache) {
+                case .missing: return (account, .missing)
+                case .unreadable: return (account, .unreadable)
+                case .loaded(let doc): return (account, .loaded(doc.usageLimits))
+                }
+            }
+
+            let combined = coreStates + dynamic
+            let disambiguated = UsageAccount.disambiguate(combined.map(\.0))
+            let states = Array(zip(disambiguated, combined.map(\.1)))
             Task { @MainActor in completion(states) }
         }
     }
 
-    private func read(_ provider: String, bypassCache: Bool) -> FileState {
+    private enum DocState {
+        case missing
+        case unreadable
+        case loaded(T3CacheDocument)
+    }
+
+    private func readDocument(_ provider: String, bypassCache: Bool) -> DocState {
         let path = dir.appendingPathComponent(provider + ".json").path
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: path) else {
             cache[provider] = nil
@@ -202,16 +262,19 @@ private final class CacheLoader: @unchecked Sendable {
             modified: attrs[.modificationDate] as? Date,
             size: (attrs[.size] as? NSNumber)?.uint64Value ?? 0
         )
-        if !bypassCache, let (cached, limits) = cache[provider], cached == identity {
-            return .loaded(limits)
+        if !bypassCache, let (cached, doc) = cache[provider], cached == identity {
+            return .loaded(doc)
         }
-        guard let data = FileManager.default.contents(atPath: path),
-              let doc = try? JSONDecoder().decode(T3CacheDocument.self, from: data) else {
+        guard let data = FileManager.default.contents(atPath: path) else {
             cache[provider] = nil
             return .unreadable
         }
-        cache[provider] = (identity, doc.usageLimits)
-        return .loaded(doc.usageLimits)
+        guard let doc = try? JSONDecoder().decode(T3CacheDocument.self, from: data) else {
+            cache[provider] = nil
+            return .unreadable
+        }
+        cache[provider] = (identity, doc)
+        return .loaded(doc)
     }
 }
 
@@ -280,7 +343,7 @@ final class UsageStore: ObservableObject {
         let dir = cacheDir ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".t3/caches", isDirectory: true)
         loader = CacheLoader(dir: dir)
-        let legacy = UserDefaults.standard.string(forKey: "selectedProvider").flatMap(ProviderID.init(rawValue:))
+        let legacy = UserDefaults.standard.string(forKey: "selectedProvider").flatMap(ProviderID.init(legacyRawValue:))
         if let saved = UserDefaults.standard.string(forKey: Self.selectedProviderKey) ?? legacy?.driver {
             selectedProvider = saved
             expandedProvider = saved

@@ -116,6 +116,33 @@ struct AccountTests {
         offline.refreshNow()
         try await waitFor { offline.refreshStatus == .cached }
         precondition(offline.selectedUsage?.remainingPercent == 79)
-        print("Account, reset animation and refresh tests passed")
+
+        // Dynamic providers: any enabled cache reporting usageLimits is picked up automatically
+        try publish(Data("""
+        {"driver":"cursor","displayName":"Grok Build","enabled":true,
+         "usageLimits":{"windows":[{"id":"totalPercentUsed","kind":"monthly","label":"Overall","usedPercent":12}]}}
+        """.utf8), to: caches.appendingPathComponent("cursor.json"))
+        try publish(Data("""
+        {"driver":"acpRegistry","displayName":"Amp","enabled":true}
+        """.utf8), to: caches.appendingPathComponent("acpRegistry_amp.json"))
+        try publish(Data("""
+        {"driver":"opencode","displayName":"OpenCode","enabled":false,
+         "usageLimits":{"windows":[{"id":"main","kind":"monthly","usedPercent":5}]}}
+        """.utf8), to: caches.appendingPathComponent("opencode.json"))
+        try publish(Data("""
+        {"driver":"future","displayName":"Future AI","enabled":true,
+         "usageLimits":{"windows":[{"id":"main","kind":"session","usedPercent":25}]}}
+        """.utf8), to: caches.appendingPathComponent("future.json"))
+        let dynamic = UsageStore(cacheDir: caches)
+        try await waitFor { dynamic.providers.count == 3 }
+        precondition(dynamic.providers.map(\.id) == ["codex", "future", "cursor"])
+        precondition(dynamic.providers.map(\.account.displayName) == ["Work", "Future AI", "Grok Build"])
+        precondition(dynamic.providers.first { $0.id == "cursor" }?.remainingPercent == 88)
+        precondition(dynamic.providers.first { $0.id == "cursor" }?.provider == .cursor)
+        precondition(dynamic.providers.first { $0.id == "future" }?.provider == .other("future"))
+        dynamic.select("cursor")
+        let reopenedDynamic = UsageStore(cacheDir: caches)
+        try await waitFor { reopenedDynamic.selectedUsage?.id == "cursor" }
+        print("Account, dynamic provider, reset animation and refresh tests passed")
     }
 }
