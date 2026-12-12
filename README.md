@@ -39,53 +39,55 @@ Watch the MP4 video: [dark](assets/explosion-50-dark.mp4) or [light](assets/expl
 - Xcode Command Line Tools (`xcode-select --install`). **Full Xcode is not required.** See [Building Without Xcode](#building-without-xcode).
 - [T3 Code](https://github.com/pingdotgg/t3code) installed and running (to populate `~/.t3/caches/*.json`)
 
-## Steps to Add Usage Bar to Your macOS Menu Bar
+## Quick Install (One Command)
 
-Follow these steps in order:
+Run this single command in Terminal:
 
-1. **Install Xcode Command Line Tools** (skip if you already have `swiftc` installed). You don't need the full Xcode app:
-   ```bash
-   xcode-select --install
-   ```
-2. **Clone this repository:**
-   ```bash
-   git clone https://github.com/Malgsx/usage-bar.git
-   cd usage-bar
-   ```
-3. **Build, install, and keep it running:**
-   ```bash
-   ./install.sh
-   ```
-   This one command:
-   - Builds `UsageBar.app` from source.
-   - Copies it into `/Applications`.
-   - Adds a login LaunchAgent (`~/Library/LaunchAgents/dev.maljch.usagebar.plist`), so Usage Bar starts every time you log in and relaunches within about 10 seconds if it ever crashes or is closed by the system.
-   - Installs the `usagebar` terminal command (into `/opt/homebrew/bin`, `/usr/local/bin` or `~/.local/bin`, whichever is writable first).
-   - Launches it. Your selected lab's logo and live quota percentage appear in the macOS menu bar right away.
-4. **Open it from the terminal anytime:**
-   ```bash
-   usagebar
-   ```
-   This starts Usage Bar if it isn't running and pops the popover open. It also works over SSH or from an AI coding agent, and the app keeps running after that session closes because it is started through launchd. Other commands:
+```bash
+curl -fsSL https://raw.githubusercontent.com/Malgsx/usage-bar/main/install.sh | bash
+```
 
-   | Command | What it does |
-   | --- | --- |
-   | `usagebar` | Start it if needed and open the popover |
-   | `usagebar status` | Show whether it is running |
-   | `usagebar restart` | Restart it |
-   | `usagebar quit` | Quit it |
-   | `usagebar help` | List the commands |
+This downloads the latest source, compiles `UsageBar.app`, installs it into `/Applications`, adds a login LaunchAgent so it starts automatically, installs the `usagebar` terminal command, and opens it right in your macOS menu bar.
 
-   Clicking **Quit** in the popover (or `usagebar quit`) quits Usage Bar for real, and it won't relaunch on its own until your next login. Run `usagebar` to bring it back.
-5. **Updating:** pull the latest code and run the installer again:
-   ```bash
-   git pull origin main
-   ./install.sh
-   ```
-6. **Uninstalling:** remove the LaunchAgent, the `usagebar` command and the app with:
-   ```bash
-   ./install.sh --uninstall
-   ```
+- **Update:** Re-run the same `curl` command anytime.
+- **Uninstall:**
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/Malgsx/usage-bar/main/install.sh | bash -s -- --uninstall
+  ```
+
+> Requires macOS 14.0+ and Xcode Command Line Tools (`xcode-select --install`; full Xcode is not needed).
+
+## Terminal Commands
+
+Once installed, you can control Usage Bar from the terminal anytime:
+
+```bash
+usagebar
+```
+
+This starts Usage Bar if it isn't running and pops the popover open. It also works over SSH or from an AI coding agent, and the app keeps running after that session closes because it is started through launchd.
+
+| Command | What it does |
+| --- | --- |
+| `usagebar` | Start it if needed and open the popover |
+| `usagebar status` | Show whether it is running |
+| `usagebar restart` | Restart it |
+| `usagebar quit` | Quit it |
+| `usagebar help` | List the commands |
+
+Clicking **Quit** in the popover (or `usagebar quit`) quits Usage Bar for real, and it won't relaunch on its own until your next login. Run `usagebar` to bring it back.
+
+## Building From a Local Clone
+
+If you prefer to clone the repo yourself:
+
+```bash
+git clone https://github.com/Malgsx/usage-bar.git
+cd usage-bar
+./install.sh
+```
+
+To update later, run `git pull origin main && ./install.sh`. To uninstall, run `./install.sh --uninstall`.
 
 ### Manual Install (Without the LaunchAgent)
 
